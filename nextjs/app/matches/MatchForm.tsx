@@ -431,9 +431,11 @@ export function MatchForm({
                 });
                 if (!offline) syncNow();
                 clearDraft();
-                toast.success(offline
-                    ? "Изменение сохранено на устройстве — отправится, когда появится связь"
-                    : "Изменение сохранено — отправляется на сервер");
+                
+               if (offline) {
+                    toast.success("Изменение сохранено на устройстве — отправится, когда появится связь");
+               }
+
                 router.push(`/matches/view?id=${editSaved.id}&tenant=${tenant.id}`);
                 return;
             }
