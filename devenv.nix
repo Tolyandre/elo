@@ -24,11 +24,12 @@
     ];
 
   # https://devenv.sh/tests/
-  # Upstream semantics: `devenv test` validates the ENVIRONMENT, not the code
-  # — and devenv 2.x re-runs these tasks on every shell activation. So this
-  # stays a cheap sanity check. The code gate (gofmt + backend unit suite,
-  # openapilint included) is `make test`, which runs inside the shell via the
-  # repo-root `./dev` wrapper. Integration tests stay separate:
+  # Upstream semantics: `devenv test` validates the ENVIRONMENT, not the code,
+  # so this stays a cheap sanity check. It runs only via `devenv test` —
+  # since devenv 2.4.0 shell entry no longer runs devenv:enterTest tasks.
+  # The code gate (gofmt + backend unit suite, openapilint included) is
+  # `make test`, which runs inside the shell via the repo-root `./dev`
+  # wrapper. Integration tests stay separate:
   # `make integration-test-podman` / `-colima`.
   #
   # Defined as an explicit task `exec` rather than the `enterTest` string
