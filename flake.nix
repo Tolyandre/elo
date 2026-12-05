@@ -10,7 +10,11 @@
   };
 
   outputs =
-    { self, nixpkgs, gomod2nix }:
+    {
+      self,
+      nixpkgs,
+      gomod2nix,
+    }:
     let
       supportedSystems = [
         "x86_64-linux"
@@ -31,9 +35,9 @@
         in
         {
           default = pkgs.callPackage ./nix/default.nix {
-              inherit buildGoApplication;
-              inherit version;
-            };
+            inherit buildGoApplication;
+            inherit version;
+          };
 
           # Static Next.js export. The default parameters target the GitHub Pages
           # deployment (basePath "/elo", prod backend); override basePath /
@@ -50,14 +54,14 @@
       # building them independently, so vendorHash is no longer needed.
       nixosModules.default = { pkgs, ... }: {
         imports = [ ./nix/elo-web-service-module.nix ];
-        _module.args.elo-web-service-pkg = self.packages.${pkgs.system}.default;
+        _module.args.elo-web-service-pkg = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
       };
 
       # Multi-instance static frontend builder. Import alongside the default
       # (backend) module; instances select their build via `package`.
       nixosModules.frontend = { pkgs, ... }: {
         imports = [ ./nix/elo-frontend-module.nix ];
-        _module.args.elo-frontend-pkg = self.packages.${pkgs.system}.frontend;
+        _module.args.elo-frontend-pkg = self.packages.${pkgs.stdenv.hostPlatform.system}.frontend;
       };
 
       # Pure Caddyfile generator — usable from any host module, e.g.
@@ -72,7 +76,8 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
           elo-web-service-pkg = self.packages.x86_64-linux.default;
         };
-      } // forAllSystems (system: {
+      }
+      // forAllSystems (system: {
         caddy-lib = import ./nix/test-caddy-lib.nix {
           pkgs = nixpkgs.legacyPackages.${system};
           inherit caddySite;
