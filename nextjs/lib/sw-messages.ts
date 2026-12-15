@@ -5,7 +5,7 @@
  * `event.data` is untyped cross-context input.
  *
  * Note: during precache install the posting worker is the *installing* worker
- * (not yet the controller), which is why these still reach every open tab.
+ * (not yet the controller), which is why these still reach the deployment's open tabs.
  */
 export type SwToPageMessage =
     /** Emitted once per precache entry processed while a new worker installs. */
@@ -18,6 +18,13 @@ export type SwToPageMessage =
     | { type: "api-served-from-cache"; url: string }
     /** A real network API read succeeded — clears the stale flag. */
     | { type: "api-network-ok"; url: string };
+
+export function isApiMessageForBase(
+    message: Extract<SwToPageMessage, { url: string }>,
+    apiBase: string,
+): boolean {
+    return message.url.startsWith(`${apiBase.replace(/\/+$/, "")}/`);
+}
 
 /** Validate an untyped message payload as a {@link SwToPageMessage}. */
 export function parseSwMessage(data: unknown): SwToPageMessage | null {

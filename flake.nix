@@ -41,7 +41,7 @@
 
           # Static Next.js export. The default parameters target the GitHub Pages
           # deployment (basePath "/elo", prod backend); override basePath /
-          # apiBaseUrl / bannerText for other installs (e.g. stage).
+          # apiBaseUrl / bannerText / deploymentNamespace for other installs (e.g. stage).
           frontend = pkgs.callPackage ./nix/frontend.nix {
             apiBaseUrl = "https://toly.is-cool.dev/elo-web-service";
             basePath = "/elo";

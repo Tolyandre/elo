@@ -17,8 +17,8 @@ import {
     precacheUrlsForRoute,
     precacheUrlToFile,
     segmentedPayloadUrlsForRoute,
-    urlWithinBasePath,
 } from "../lib/offline/precache-urls.ts";
+import { urlWithinBasePath } from "../lib/base-path.ts";
 
 const OUT = "out";
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";

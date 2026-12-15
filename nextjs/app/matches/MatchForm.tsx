@@ -26,6 +26,7 @@ import { PlayerMultiSelect } from "@/components/player-multi-select";
 import { ClubIcons } from "@/components/player-name";
 import { GameCombobox } from "@/components/game-combobox";
 import { useSessionStorage } from "@/hooks/useSessionStorage";
+import { deploymentKey } from "@/lib/deployment";
 import { PendingMatch } from "@/lib/offline/types";
 import { toDatetimeLocal } from "@/lib/datetime";
 import {
@@ -186,17 +187,17 @@ export function MatchForm({
     }, [selectedGameMode]);
 
     const clearDraft = () => {
-        sessionStorage.removeItem(`match-form:${draftKey}:participants`);
-        sessionStorage.removeItem(`match-form:${draftKey}:game`);
-        sessionStorage.removeItem(`match-form:${draftKey}:date`);
-        sessionStorage.removeItem(`match-form:${draftKey}:original-date`);
-        sessionStorage.removeItem(`match-form:${draftKey}:seeded`);
-        sessionStorage.removeItem(`match-form:${draftKey}:camp-overrides`);
-        sessionStorage.removeItem(`match-form:${draftKey}:camp-base`);
-        sessionStorage.removeItem(`match-form:${draftKey}:tournament-checked`);
-        sessionStorage.removeItem(`match-form:${draftKey}:mode`);
-        sessionStorage.removeItem(`match-form:${draftKey}:game-score`);
-        sessionStorage.removeItem(`match-form:${draftKey}:game-won`);
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:participants`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:game`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:date`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:original-date`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:seeded`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:camp-overrides`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:camp-base`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:tournament-checked`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:mode`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:game-score`));
+        sessionStorage.removeItem(deploymentKey(`match-form:${draftKey}:game-won`));
     };
 
     // The shared resolver (ADR-37): pending → live list → replica → Unknown.

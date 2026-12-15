@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useAsyncResource } from "./useAsyncResource";
+import { deploymentKey } from "@/lib/deployment";
 
 export type CachedAsyncResource<T> = {
     /** The fresh data, else the last cached copy, else null. */
@@ -36,19 +37,20 @@ export function useCachedAsyncResource<T>(
 ): CachedAsyncResource<T> {
     const { data, loading, error, invalidate } = useAsyncResource(fetcher);
     const [cached, setCached] = useState<T | null>(null);
+    const storageKey = deploymentKey(cacheKey);
 
     // SSR-safe hydration: localStorage is only available after mount (the
     // first commit matches the server, same as meContext).
     useEffect(() => {
         try {
-            const raw = localStorage.getItem(cacheKey);
+            const raw = localStorage.getItem(storageKey);
             const parsed: unknown = raw ? JSON.parse(raw) : null;
             /* eslint-disable-next-line react-hooks/set-state-in-effect -- see above */
             setCached((parsed ?? null) as T | null);
         } catch {
             // Corrupt cache entry — ignore it, the network fetch decides.
         }
-    }, [cacheKey]);
+    }, [storageKey]);
 
     // Write-through: every successful fetch refreshes the copy. No setState
     // here — `data ?? cached` already prefers the fresh value, so the cached
@@ -56,11 +58,11 @@ export function useCachedAsyncResource<T>(
     useEffect(() => {
         if (data == null) return;
         try {
-            localStorage.setItem(cacheKey, JSON.stringify(data));
+            localStorage.setItem(storageKey, JSON.stringify(data));
         } catch {
             // Quota exceeded — the fresh data is still shown for the session.
         }
-    }, [cacheKey, data]);
+    }, [storageKey, data]);
 
     const resolving = data == null && cached == null;
     return {

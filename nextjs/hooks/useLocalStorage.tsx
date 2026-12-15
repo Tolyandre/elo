@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from 'react';
+import { deploymentKey } from "@/lib/deployment";
 
 /**
  * @param key          Local storage key
@@ -12,9 +13,10 @@ export function useLocalStorage<T>(
     initialValue: T
 ): [T, (value: T) => void] {
     const [state, setInternalState] = useState<T>(initialValue);
+    const storageKey = deploymentKey(key);
 
     useEffect(() => {
-        const stored = localStorage.getItem(key);
+        const stored = localStorage.getItem(storageKey);
         if (stored !== null) {
             try {
                 // eslint-disable-next-line react-hooks/set-state-in-effect -- SSR-safe hydration: localStorage is only available after mount
@@ -22,10 +24,10 @@ export function useLocalStorage<T>(
             } catch {
             }
         }
-    }, [key]);
+    }, [storageKey]);
 
     const setState = (value: T) => {
-        localStorage.setItem(key, JSON.stringify(value));
+        localStorage.setItem(storageKey, JSON.stringify(value));
         setInternalState(value);
     };
 

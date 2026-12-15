@@ -16,6 +16,7 @@ import {
 } from "@/app/api";
 import { mergeTableStates } from "@/lib/game-apps";
 import { getTableClientToken } from "@/lib/table-client";
+import { deploymentKey } from "@/lib/deployment";
 import { loadOfflineStore } from "@/app/offline/OfflineContext";
 import { useTableSSE } from "@/hooks/useTableSSE";
 
@@ -34,7 +35,7 @@ export type TableSession = {
 };
 
 /** Local-storage key of the active session; read directly by the invite toast. */
-export const TABLE_SESSION_KEY = "game-table/session";
+export const TABLE_SESSION_KEY = deploymentKey("game-table/session");
 
 /**
  * Waits until the sync engine has flushed the just-queued match to the server:

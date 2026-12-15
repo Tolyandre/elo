@@ -25,6 +25,7 @@ import { GameMultiSelect } from "@/components/game-multi-select";
 import { PlayerMultiSelect } from "@/components/player-multi-select";
 import { PlayerCombobox } from "@/components/player-combobox";
 import { useSessionStorage } from "@/hooks/useSessionStorage";
+import { deploymentKey } from "@/lib/deployment";
 import { matchWinnerFormIssue } from "./validation";
 
 
@@ -127,7 +128,7 @@ export function CreateMarketForm() {
                 payload.max_losses = maxLosses !== "" ? parseInt(maxLosses) : null;
             }
             await createMarketPromise(tenant.id, payload);
-            STORAGE_KEYS.forEach(k => sessionStorage.removeItem(k));
+            STORAGE_KEYS.forEach(k => sessionStorage.removeItem(deploymentKey(k)));
             router.push(`/?tenant=${tenant.id}&tab=feed`);
         } catch (err) {
             setError(err instanceof Error ? err.message : "Ошибка");

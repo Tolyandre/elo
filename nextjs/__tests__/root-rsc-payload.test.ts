@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installRootRscPayloadRewrite, rewriteRootRscPayloadUrl } from "@/lib/root-rsc-payload";
-import { precacheUrlToFile, precacheUrlsForRoute, urlWithinBasePath } from "@/lib/offline/precache-urls";
+import { precacheUrlToFile, precacheUrlsForRoute } from "@/lib/offline/precache-urls";
+import { urlWithinBasePath } from "@/lib/base-path";
 
 afterEach(() => {
     vi.unstubAllEnvs();
@@ -55,6 +56,9 @@ describe("urlWithinBasePath", () => {
     it("rejects URLs outside the deploy root even when the string prefixes them", () => {
         expect(urlWithinBasePath("/elo.txt", "/elo")).toBe(false);
         expect(urlWithinBasePath("/elophone", "/elo")).toBe(false);
+        expect(urlWithinBasePath("/elo", "/elo-stage")).toBe(false);
+        expect(urlWithinBasePath("/elo-stage-other", "/elo-stage")).toBe(false);
+        expect(urlWithinBasePath("/elo-stage/players", "/elo-stage")).toBe(true);
     });
 });
 

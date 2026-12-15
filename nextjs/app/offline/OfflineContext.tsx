@@ -12,7 +12,7 @@ import {
     useState,
 } from "react";
 import { usePathname } from "next/navigation";
-import { ApiError, client, getGamesPromise, getPlayersPromise, pingApiPromise, unwrap } from "../api";
+import { ApiError, client, EloWebServiceBaseUrl, getGamesPromise, getPlayersPromise, pingApiPromise, unwrap } from "../api";
 import { useGames } from "../gamesContext";
 import { useMatches } from "../matches/MatchesContext";
 import { useMe } from "../meContext";
@@ -35,7 +35,7 @@ import { applyResolutions, parseValue } from "@/lib/offline/merge";
 import { hasPendingWrites, readStore, subscribeStore, writeEntities, writeStore } from "@/lib/offline/db";
 import { useOnlineStatus } from "@/hooks/useOnlineStatus";
 import { useTenantScope } from "../tenantScopeContext";
-import { parseSwMessage } from "@/lib/sw-messages";
+import { isApiMessageForBase, parseSwMessage } from "@/lib/sw-messages";
 import { emitDataChange } from "@/lib/live-data";
 
 export type SubmitMatchResult = { id: string };
@@ -451,8 +451,11 @@ export const OfflineProvider = ({ children }: { children: ReactNode }) => {
         if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
         const onMessage = (event: MessageEvent) => {
             const msg = parseSwMessage(event.data);
-            if (msg?.type === "api-served-from-cache") setDataFromCache(true);
-            else if (msg?.type === "api-network-ok") setDataFromCache(false);
+            if (msg?.type === "api-served-from-cache" && isApiMessageForBase(msg, EloWebServiceBaseUrl)) {
+                setDataFromCache(true);
+            } else if (msg?.type === "api-network-ok" && isApiMessageForBase(msg, EloWebServiceBaseUrl)) {
+                setDataFromCache(false);
+            }
         };
         navigator.serviceWorker.addEventListener("message", onMessage);
         return () => navigator.serviceWorker.removeEventListener("message", onMessage);

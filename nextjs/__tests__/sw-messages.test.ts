@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSwMessage } from "@/lib/sw-messages";
+import { isApiMessageForBase, parseSwMessage } from "@/lib/sw-messages";
 
 describe("parseSwMessage", () => {
     it("parses a precache progress message", () => {
@@ -19,6 +19,13 @@ describe("parseSwMessage", () => {
             type: "api-network-ok",
             url: "http://api/games",
         });
+    });
+
+    it("accepts API visibility messages only from the deployment's backend", () => {
+        const message = { type: "api-network-ok", url: "https://toly.is-cool.dev/elo-web-service/players" } as const;
+        expect(isApiMessageForBase(message, "https://toly.is-cool.dev/elo-web-service/")).toBe(true);
+        expect(isApiMessageForBase(message, "https://toly.is-cool.dev/elo-web-service-stage")).toBe(false);
+        expect(isApiMessageForBase(message, "https://toly.is-cool.dev/elo")).toBe(false);
     });
 
     it("rejects malformed payloads", () => {

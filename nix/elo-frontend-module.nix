@@ -40,6 +40,13 @@ let
           description = "Optional banner label shown at the top of every page. Empty hides the banner.";
         };
 
+        deploymentNamespace = lib.mkOption {
+          type = lib.types.str;
+          default = "";
+          example = "elo-stage";
+          description = "Prefix for browser storage and runtime caches. Empty preserves production's legacy keys.";
+        };
+
         revision = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           default = null;
@@ -55,7 +62,7 @@ let
 
       config.out = config.package.override (
         {
-          inherit (config) basePath apiBaseUrl;
+          inherit (config) basePath apiBaseUrl deploymentNamespace;
           bannerText = config.banner;
         }
         // lib.optionalAttrs (config.revision != null) { inherit (config) revision; }

@@ -4,9 +4,10 @@ import type { Base58ID } from "@/lib/id";
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { getMePromise, logout, User } from "./api";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
+import { deploymentKey } from "@/lib/deployment";
 
 // Cached /auth/me identity so canEdit gating keeps working while offline.
-const ME_CACHE_KEY = "me-cache-v1";
+const ME_CACHE_KEY = deploymentKey("me-cache-v1");
 
 type MeCache = Pick<User, "id" | "name" | "can_edit" | "player_id">;
 

@@ -18,6 +18,7 @@ import { useTags } from "@/app/tagsContext";
 import { useMe } from "@/app/meContext";
 import { useSettings } from "@/app/settingsContext";
 import { useOffline } from "@/app/offline/OfflineContext";
+import { deploymentKey } from "@/lib/deployment";
 import { GameMultiSelect } from "@/components/game-multi-select";
 import { MultiSelect } from "@/components/vendor/multi-select";
 import { Button } from "@/components/ui/button";
@@ -75,7 +76,7 @@ function initialValues(existing: Arena | undefined, camp: boolean, defaults: Set
 // the arena id (or "new") — restoring only on identity match, so another
 // arena's half-edited data never leaks in, and only one draft ever occupies
 // the storage.
-const ARENA_FORM_DRAFT_KEY = "arena-form-draft-v1";
+const ARENA_FORM_DRAFT_KEY = deploymentKey("arena-form-draft-v1");
 
 type ArenaFormDraft = ArenaFormValues & { key: string };
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { deploymentKey } from "@/lib/deployment";
 
 /**
  * Registers the service worker and makes a new deployment take effect on reload
@@ -74,7 +75,7 @@ export function SwUpdateReloader() {
         // SKIP_WAITING every second until the old worker is briefly idle.
         // Harmless when nothing is waiting; the worker side is idempotent.
         const RELOAD_AFTER_WAITING_MS = 10_000;
-        const RELOAD_GUARD_KEY = "sw-update-reload-at";
+        const RELOAD_GUARD_KEY = deploymentKey("sw-update-reload-at");
         const RELOAD_GUARD_MS = 30_000;
         let waitingSince: number | null = null;
 

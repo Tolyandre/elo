@@ -2,6 +2,8 @@ import type { PrecacheEntry, RouteHandler, SerwistGlobalConfig, SerwistPlugin } 
 import { CacheableResponsePlugin, CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, Serwist } from "serwist";
 import { defaultCache } from "@serwist/next/worker";
 import type { SwToPageMessage } from "../lib/sw-messages";
+import { deploymentKey } from "../lib/deployment";
+import { urlWithinBasePath } from "../lib/base-path";
 
 declare global {
     interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -13,12 +15,24 @@ declare const self: ServiceWorkerGlobalScope;
 
 // Inlined at build time, same as in app/api.ts.
 const apiBase = (process.env.NEXT_PUBLIC_ELO_WEB_SERVICE_BASE_URL ?? "").replace(/\/+$/, "");
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
-// Post a typed message to every open tab. includeUncontrolled is essential for
-// progress reporting: during install the posting worker controls no clients yet.
+for (const route of defaultCache) {
+    const handler = route.handler;
+    if ("cacheName" in handler && typeof handler.cacheName === "string") {
+        handler.cacheName = deploymentKey(handler.cacheName);
+    }
+}
+
+// Post a typed message to every open tab of this deployment. includeUncontrolled
+// is essential for progress reporting: during install the posting worker controls
+// no clients yet. Client matching is origin-wide, so the base-path check keeps
+// another deployment's worker from driving this app's update/status indicators.
 const notifyClients = (message: SwToPageMessage) => {
     void self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-        for (const client of clients) client.postMessage(message);
+        for (const client of clients) {
+            if (urlWithinBasePath(client.url, basePath)) client.postMessage(message);
+        }
     });
 };
 
@@ -129,7 +143,7 @@ const serwist = new Serwist({
                 // v2: entries from v1 were stored before the 200-only rule and
                 // may hold 404 error snapshots; renaming orphans them for
                 // every existing client.
-                cacheName: "elo-api-v2",
+                cacheName: deploymentKey("elo-api-v2"),
                 networkTimeoutSeconds: 4,
                 plugins: [
                     // Only 2xx responses enter the cache: an error snapshot
@@ -186,7 +200,7 @@ const serwist = new Serwist({
             // cannot grow it unboundedly.
             matcher: ({ url }) => url.hostname === "cf.geekdo-images.com",
             handler: new CacheFirst({
-                cacheName: "bgg-images",
+                cacheName: deploymentKey("bgg-images"),
                 plugins: [
                     new CacheableResponsePlugin({ statuses: [200] }),
                     new ExpirationPlugin({

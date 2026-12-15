@@ -1,3 +1,5 @@
+import { deploymentKey } from "@/lib/deployment";
+
 // Per-device token for live-table hosting claims (ADR-18). Hosting belongs
 // to one device at a time: the table stores the token of the device that
 // last claimed it (create, resume, takeover), and a host session whose token
@@ -5,7 +7,7 @@
 // once per browser and persisted; SSR and private-mode failures fall back to
 // an empty token, which simply disables the client-side check.
 
-const KEY = "game-table/client-token";
+const KEY = deploymentKey("game-table/client-token");
 
 export function getTableClientToken(): string {
     try {

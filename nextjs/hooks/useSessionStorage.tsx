@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from 'react';
+import { deploymentKey } from "@/lib/deployment";
 
 /**
  * @param key          Session storage key
@@ -13,9 +14,10 @@ export function useSessionStorage<T>(
     key: string,
     initialValue: T
 ): [T, (value: T | ((prev: T) => T)) => void] {
+    const storageKey = deploymentKey(key);
     const [state, setInternalState] = useState<T>(() => {
         try {
-            const stored = sessionStorage.getItem(key);
+            const stored = sessionStorage.getItem(storageKey);
             return stored !== null ? JSON.parse(stored) : initialValue;
         } catch {
             return initialValue;
@@ -25,7 +27,7 @@ export function useSessionStorage<T>(
     const setState = (value: T | ((prev: T) => T)) => {
         setInternalState((prev) => {
             const next = typeof value === "function" ? (value as (prev: T) => T)(prev) : value;
-            sessionStorage.setItem(key, JSON.stringify(next));
+            sessionStorage.setItem(storageKey, JSON.stringify(next));
             return next;
         });
     };

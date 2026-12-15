@@ -9,6 +9,7 @@
 // existing store.
 
 import Dexie, { type Table } from "dexie";
+import { deploymentKey } from "@/lib/deployment";
 import type { OfflineStore, PendingGame, PendingMatch, PendingOp, PendingPlayer } from "./types";
 import { emptyOfflineStore } from "./types";
 
@@ -51,7 +52,7 @@ class OfflineDB extends Dexie {
     matchDocs!: Table<MatchDocRow, string>;
 
     constructor() {
-        super("elo-offline-v1");
+        super(deploymentKey("elo-offline-v1"));
         this.version(1).stores({
             games: "clientId",
             players: "clientId",
@@ -151,7 +152,7 @@ function isBrowser() {
 
 // ─── Legacy localStorage migration (ADR-16 → ADR-37) ─────────────────────────
 
-const LEGACY_STORAGE_KEY = "offline-pending-v1";
+const LEGACY_STORAGE_KEY = deploymentKey("offline-pending-v1");
 
 // Backfills fields added after the initial offline store version, so older
 // localStorage entries don't break the engine or the UI (ADR-16's additive

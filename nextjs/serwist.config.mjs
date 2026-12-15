@@ -81,6 +81,9 @@ export default serwist.withNextConfig((nextConfig) => {
       define: {
         "process.env.NODE_ENV": JSON.stringify("production"),
         "process.env.NEXT_PUBLIC_BASE_PATH": JSON.stringify(basePath),
+        "process.env.NEXT_PUBLIC_DEPLOYMENT_NAMESPACE": JSON.stringify(
+          process.env.NEXT_PUBLIC_DEPLOYMENT_NAMESPACE ?? "",
+        ),
         "process.env.NEXT_PUBLIC_ELO_WEB_SERVICE_BASE_URL": JSON.stringify(
           process.env.NEXT_PUBLIC_ELO_WEB_SERVICE_BASE_URL ?? "",
         ),

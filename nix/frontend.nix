@@ -7,6 +7,7 @@
 #   - basePath    : URL prefix the app is served under (e.g. "/elo").
 #   - apiBaseUrl  : absolute URL of the elo-web-service backend.
 #   - bannerText  : optional top banner label (e.g. "Тестовый сервер"); empty hides it.
+#   - deploymentNamespace : prefixes browser storage/caches; empty preserves production keys.
 #   - revision    : versions the service-worker precache so a new deploy invalidates caches.
 {
   lib,
@@ -18,6 +19,7 @@
   basePath ? "/elo",
   apiBaseUrl,
   bannerText ? "",
+  deploymentNamespace ? "",
   revision ? "dev",
 }:
 
@@ -55,6 +57,7 @@ stdenvNoCC.mkDerivation (finalAttrs: {
     NEXT_PUBLIC_BASE_PATH = basePath;
     NEXT_PUBLIC_ELO_WEB_SERVICE_BASE_URL = apiBaseUrl;
     NEXT_PUBLIC_ENV_BANNER = bannerText;
+    NEXT_PUBLIC_DEPLOYMENT_NAMESPACE = deploymentNamespace;
     # next.config.ts reads GITHUB_SHA as the precache revision.
     GITHUB_SHA = revision;
     NEXT_TELEMETRY_DISABLED = "1";

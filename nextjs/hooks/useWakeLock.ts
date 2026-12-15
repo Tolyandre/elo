@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { deploymentKey } from "@/lib/deployment";
 
 /**
  * Preference key: whether the user wants the screen kept awake. Written on
  * manual toggles only (programmatic acquire/release from the chess clock
  * leaves it alone) and re-applied best-effort on load.
  */
-const WAKE_LOCK_PREF_KEY = "wake-lock/enabled";
+const WAKE_LOCK_PREF_KEY = deploymentKey("wake-lock/enabled");
 
 function getWakeLock(): WakeLock | undefined {
     return typeof window !== "undefined" ? navigator.wakeLock : undefined;
