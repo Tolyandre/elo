@@ -72,7 +72,7 @@ export const GAME_APPS: GameApp[] = [
         icon: Skull,
         minPlayers: 2,
         createInitialState: (players) => ({
-            phase: "waiting-for-bids",
+            phase: "planning",
             players,
             currentRound: 1,
             currentPlayerIndex: 0,

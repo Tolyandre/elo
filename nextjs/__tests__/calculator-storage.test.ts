@@ -8,7 +8,7 @@ import type { GameState as IawwGameState } from "../components/calculators/iaww/
 describe("skull-king storage roundtrip", () => {
     it("keeps player ids under player_id (normalized shape)", () => {
         const state: SKGameState = {
-            phase: "result-entry",
+            phase: "trick-counting",
             players: [
                 { id: "p-alpha" as Base58ID, name: "Alpha" },
                 { id: "p-beta" as Base58ID, name: "Beta" },
@@ -42,7 +42,7 @@ describe("skull-king storage roundtrip", () => {
 
     it("round-trips through fromStorage(toStorage(state)) preserving the breakdown", () => {
         const state: SKGameState = {
-            phase: "result-entry",
+            phase: "trick-counting",
             players: [{ id: "p1" as Base58ID, name: "A" }, { id: "p2" as Base58ID, name: "B" }],
             currentRound: 5,
             currentPlayerIndex: 0,

@@ -500,28 +500,28 @@ func (e PlanSeatKind) Valid() bool {
 
 // Defines values for SkullKingGameStatePhase.
 const (
-	SkullKingGameStatePhaseBidReview      SkullKingGameStatePhase = "bid-review"
-	SkullKingGameStatePhaseBidding        SkullKingGameStatePhase = "bidding"
-	SkullKingGameStatePhaseResultEntry    SkullKingGameStatePhase = "result-entry"
-	SkullKingGameStatePhaseRoundComplete  SkullKingGameStatePhase = "round-complete"
-	SkullKingGameStatePhaseSetup          SkullKingGameStatePhase = "setup"
-	SkullKingGameStatePhaseWaitingForBids SkullKingGameStatePhase = "waiting-for-bids"
+	SkullKingGameStatePhasePlanAnnouncement SkullKingGameStatePhase = "plan-announcement"
+	SkullKingGameStatePhasePlanning         SkullKingGameStatePhase = "planning"
+	SkullKingGameStatePhasePlaying          SkullKingGameStatePhase = "playing"
+	SkullKingGameStatePhaseRoundComplete    SkullKingGameStatePhase = "round-complete"
+	SkullKingGameStatePhaseSetup            SkullKingGameStatePhase = "setup"
+	SkullKingGameStatePhaseTrickCounting    SkullKingGameStatePhase = "trick-counting"
 )
 
 // Valid indicates whether the value is a known member of the SkullKingGameStatePhase enum.
 func (e SkullKingGameStatePhase) Valid() bool {
 	switch e {
-	case SkullKingGameStatePhaseBidReview:
+	case SkullKingGameStatePhasePlanAnnouncement:
 		return true
-	case SkullKingGameStatePhaseBidding:
+	case SkullKingGameStatePhasePlanning:
 		return true
-	case SkullKingGameStatePhaseResultEntry:
+	case SkullKingGameStatePhasePlaying:
 		return true
 	case SkullKingGameStatePhaseRoundComplete:
 		return true
 	case SkullKingGameStatePhaseSetup:
 		return true
-	case SkullKingGameStatePhaseWaitingForBids:
+	case SkullKingGameStatePhaseTrickCounting:
 		return true
 	default:
 		return false
@@ -2272,17 +2272,19 @@ type SettlementDetail struct {
 
 // SkullKingGameState defines model for SkullKingGameState.
 type SkullKingGameState struct {
-	CurrentPlayerIndex int                     `json:"currentPlayerIndex"`
-	CurrentRound       int                     `json:"currentRound"`
-	FallbackGameId     *Base58ID               `json:"fallbackGameId,omitempty"`
-	Phase              SkullKingGameStatePhase `json:"phase"`
-	Players            []TablePlayer           `json:"players"`
+	CurrentPlayerIndex int       `json:"currentPlayerIndex"`
+	CurrentRound       int       `json:"currentRound"`
+	FallbackGameId     *Base58ID `json:"fallbackGameId,omitempty"`
+
+	// Phase A round runs planning → plan-announcement → playing → trick-counting → round-complete, then the host starts the next round in `planning`. `setup` is the legacy pre-game phase of tables created by old clients.
+	Phase   SkullKingGameStatePhase `json:"phase"`
+	Players []TablePlayer           `json:"players"`
 
 	// Rounds rounds[roundIndex][playerIndex] — null until the player has entered data
 	Rounds [][]*SkullKingRoundEntry `json:"rounds"`
 }
 
-// SkullKingGameStatePhase defines model for SkullKingGameState.Phase.
+// SkullKingGameStatePhase A round runs planning → plan-announcement → playing → trick-counting → round-complete, then the host starts the next round in `planning`. `setup` is the legacy pre-game phase of tables created by old clients.
 type SkullKingGameStatePhase string
 
 // SkullKingRoundEntry defines model for SkullKingRoundEntry.

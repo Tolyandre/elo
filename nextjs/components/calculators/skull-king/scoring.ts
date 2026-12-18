@@ -14,10 +14,15 @@ export type GameState = SkullKingGameState;
 
 export const TOTAL_ROUNDS = 10;
 
+/** Cards dealt in a round: the round number, capped at 8 from round 9 with 8+ players. */
+export function cardsDealt(roundNumber: number, playerCount: number): number {
+    return (playerCount >= 8 && roundNumber >= 9) ? 8 : roundNumber;
+}
+
 export function calcRoundScore(entry: RoundEntry, roundNumber: number, playerCount: number): number {
     if (entry.actual == null) return 0;
     const { bid, actual, bonus } = entry;
-    const zeroBase = (playerCount >= 8 && roundNumber >= 9) ? 8 : roundNumber;
+    const zeroBase = cardsDealt(roundNumber, playerCount);
     if (actual === bid) {
         return (bid === 0 ? zeroBase * 10 : actual * 20) + bonus;
     }

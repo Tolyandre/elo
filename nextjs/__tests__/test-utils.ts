@@ -52,7 +52,7 @@ export function mockSonnerModule() {
 /** Standard Skull King table state; override any field per scenario. */
 export function makeSkullKingState(overrides: Partial<SkullKingGameState> = {}): SkullKingGameState {
     return {
-        phase: "waiting-for-bids",
+        phase: "planning",
         players: [
             { id: pid("p1"), name: "Alice" },
             { id: pid("p2"), name: "Bob" },

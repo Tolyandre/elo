@@ -42,7 +42,7 @@ import { getTablePromise, takeoverTablePromise, updateTableState } from "@/app/a
 
 type SKState = SkullKingGameState;
 
-const makeState = (phase: SKState["phase"] = "waiting-for-bids"): SKState => makeSkullKingState({ phase });
+const makeState = (phase: SKState["phase"] = "planning"): SKState => makeSkullKingState({ phase });
 
 const ME = { id: "u1", playerId: pid("p1") };
 
@@ -104,7 +104,7 @@ function renderAutoAdvanceProbe(): {
     }) {
         useEffect(() => {
             const s = gameState as SkullKingGameState | null;
-            if (!s || s.phase !== "result-entry") return;
+            if (!s || s.phase !== "trick-counting") return;
             const allDone = (s.rounds[s.currentRound - 1] ?? [])
                 .every((e) => e !== null && e.actual !== null);
             if (allDone) {
@@ -208,7 +208,7 @@ describe("useTableSession", () => {
         });
 
         expect(h.current.value.session).toEqual({ tableId: pid("t9"), isHost: false, myPlayerIndex: 1 });
-        expect(h.current.value.gameState?.phase).toBe("waiting-for-bids");
+        expect(h.current.value.gameState?.phase).toBe("planning");
         expect(h.current.value.connectedPlayerIds).toEqual([pid("p2")]);
         expect(h.current.value.awaitingSnapshot).toBe(false);
         expect(JSON.parse(localStorage.getItem(TABLE_SESSION_KEY)!)).toEqual({
@@ -293,10 +293,10 @@ describe("useTableSession", () => {
     it("syncHostState merges the edit with the fresh state on conflict and retries once", async () => {
         mockSSE();
         // A player's submit landed between the host's read and write (fresh:
-        // round 3, result-entry): the first patch conflicts with version 1,
+        // round 3, trick-counting): the first patch conflicts with version 1,
         // the merge must keep the host's phase edit AND the fresh round, and
         // the merged state is retried with v2.
-        const fresh = makeTable({ version: 2, game_state: { ...makeState("result-entry"), currentRound: 3 } });
+        const fresh = makeTable({ version: 2, game_state: { ...makeState("trick-counting"), currentRound: 3 } });
         const done = makeTable({ version: 3, game_state: { ...makeState("round-complete"), currentRound: 3 } });
         vi.mocked(updateTableState)
             .mockResolvedValueOnce({ status: "conflict", table: fresh })
@@ -305,7 +305,7 @@ describe("useTableSession", () => {
         const h = await renderHostWithTable();
         let result: string | undefined;
         await act(async () => {
-            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "bid-review" }));
+            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "playing" }));
         });
 
         expect(result).toBe("ok");
@@ -314,7 +314,7 @@ describe("useTableSession", () => {
         expect(vi.mocked(updateTableState).mock.calls[1][1]).toBe(2); // fresh version from the conflict
         // The retry carries the host's edit AND the player's concurrent change.
         const retried = vi.mocked(updateTableState).mock.calls[1][2] as SkullKingGameState;
-        expect(retried.phase).toBe("bid-review");
+        expect(retried.phase).toBe("playing");
         expect(retried.currentRound).toBe(3);
         // The final adopted state is the server's response.
         expect(h.current.value.gameState?.phase).toBe("round-complete");
@@ -329,7 +329,7 @@ describe("useTableSession", () => {
         const h = await renderHostWithTable();
         let result: string | undefined;
         await act(async () => {
-            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "bid-review" }));
+            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "playing" }));
         });
 
         expect(result).toBe("conflict");
@@ -342,8 +342,8 @@ describe("useTableSession", () => {
         // The player's submission moved the round on the server while the host
         // only changed the phase: the merged retry must carry both. (The
         // session is host-side; `before` is the state the edit was based on.)
-        const fresh = makeTable({ version: 2, game_state: { ...makeState("waiting-for-bids"), currentRound: 3 } });
-        const done = makeTable({ version: 3, game_state: { ...makeState(), currentRound: 3, phase: "bid-review" } });
+        const fresh = makeTable({ version: 2, game_state: { ...makeState("planning"), currentRound: 3 } });
+        const done = makeTable({ version: 3, game_state: { ...makeState(), currentRound: 3, phase: "playing" } });
         vi.mocked(updateTableState)
             .mockResolvedValueOnce({ status: "conflict", table: fresh })
             .mockResolvedValueOnce({ status: "ok", table: done });
@@ -351,14 +351,14 @@ describe("useTableSession", () => {
         const h = await renderHostWithTable();
         let result: string | undefined;
         await act(async () => {
-            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "bid-review" }));
+            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "playing" }));
         });
 
         expect(result).toBe("ok");
         expect(updateTableState).toHaveBeenCalledTimes(2);
         expect(vi.mocked(updateTableState).mock.calls[1][1]).toBe(2);
         const retried = vi.mocked(updateTableState).mock.calls[1][2] as SkullKingGameState;
-        expect(retried.phase).toBe("bid-review"); // the host's edit
+        expect(retried.phase).toBe("playing"); // the host's edit
         expect(retried.currentRound).toBe(3); // the player's concurrent change
     });
 
@@ -366,8 +366,8 @@ describe("useTableSession", () => {
         mockSSE();
         // Both sides changed the phase, to different values — a race after the
         // edit dialog already checked the seen value: last write wins.
-        const fresh = makeTable({ version: 2, game_state: makeState("result-entry") });
-        const done = makeTable({ version: 3, game_state: makeState("bid-review") });
+        const fresh = makeTable({ version: 2, game_state: makeState("trick-counting") });
+        const done = makeTable({ version: 3, game_state: makeState("playing") });
         vi.mocked(updateTableState)
             .mockResolvedValueOnce({ status: "conflict", table: fresh })
             .mockResolvedValueOnce({ status: "ok", table: done });
@@ -375,13 +375,13 @@ describe("useTableSession", () => {
         const h = await renderHostWithTable();
         let result: string | undefined;
         await act(async () => {
-            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "bid-review" }));
+            result = await h.current.value.syncHostState((prev) => ({ ...(prev as SkullKingGameState), phase: "playing" }));
         });
 
         expect(result).toBe("ok");
         const retried = vi.mocked(updateTableState).mock.calls[1][2] as SkullKingGameState;
-        expect(retried.phase).toBe("bid-review");
-        expect(h.current.value.gameState?.phase).toBe("bid-review");
+        expect(retried.phase).toBe("playing");
+        expect(h.current.value.gameState?.phase).toBe("playing");
     });
 
     it("an SSE-triggered auto-advance patches the adopted snapshot's state, not a stale one", async () => {
@@ -398,7 +398,7 @@ describe("useTableSession", () => {
         const settled = makeTable({
             version: 1,
             game_state: makeSkullKingState({
-                phase: "result-entry",
+                phase: "trick-counting",
                 rounds: [[null], [{ bid: 1, actual: 1, bonus: 0 }, null]],
             }),
         });
@@ -407,7 +407,7 @@ describe("useTableSession", () => {
         const snapshot = makeTable({
             version: 2,
             game_state: makeSkullKingState({
-                phase: "result-entry",
+                phase: "trick-counting",
                 rounds: [[null], [{ bid: 1, actual: 1, bonus: 0 }, { bid: 0, actual: 2, bonus: 10 }]],
             }),
         });
@@ -457,7 +457,7 @@ describe("useTableSession", () => {
         const takenOver = makeTable({
             id: pid("t1"),
             host_user_id: pid("someone-else"),
-            game_state: makeState("waiting-for-bids"),
+            game_state: makeState("planning"),
         });
         vi.mocked(getTablePromise).mockResolvedValue(takenOver);
         await act(async () => {
@@ -484,7 +484,7 @@ describe("useTableSession", () => {
             id: pid("t1"),
             host_user_id: pid("u1"),
             host_client_token: "device-b",
-            game_state: makeState("waiting-for-bids"),
+            game_state: makeState("planning"),
         });
         vi.mocked(getTablePromise).mockResolvedValue(claimedElsewhere);
         await act(async () => {
@@ -505,7 +505,7 @@ describe("useTableSession", () => {
             id: pid("t1"),
             host_user_id: pid("u1"),
             host_client_token: "device-a",
-            game_state: makeState("waiting-for-bids"),
+            game_state: makeState("planning"),
         }));
         await act(async () => {
             await h.current.value.refreshFromServer();
@@ -530,6 +530,6 @@ describe("useTableSession", () => {
 
         expect(takeoverTablePromise).toHaveBeenCalledWith(pid("t1"));
         expect(h.current.value.session).toEqual({ tableId: pid("t1"), isHost: true, myPlayerIndex: null });
-        expect(h.current.value.gameState?.phase).toBe("waiting-for-bids");
+        expect(h.current.value.gameState?.phase).toBe("planning");
     });
 });

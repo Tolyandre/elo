@@ -9,7 +9,7 @@ import type { GameState as IawwGameState } from "@/components/calculators/iaww/s
 describe("skull-king scoreFromState", () => {
     it("computes a score per player from the rounds breakdown", () => {
         const state: SKGameState = {
-            phase: "result-entry",
+            phase: "trick-counting",
             players: [{ id: "p1" as Base58ID, name: "A" }, { id: "p2" as Base58ID, name: "B" }],
             currentRound: 1,
             currentPlayerIndex: 0,
@@ -29,7 +29,7 @@ describe("skull-king scoreFromState", () => {
 
     it("returns 0 for a player with no entries yet", () => {
         const state: SKGameState = {
-            phase: "result-entry",
+            phase: "trick-counting",
             players: [{ id: "p1" as Base58ID, name: "A" }],
             currentRound: 1,
             currentPlayerIndex: 0,
@@ -84,7 +84,7 @@ describe("calculator registry", () => {
     it("adapter scoreFromState delegates to the calculator's implementation", () => {
         const skAdapter = getCalculator("skull-king")!;
         const state: SKGameState = {
-            phase: "result-entry",
+            phase: "trick-counting",
             players: [{ id: "p1" as Base58ID, name: "A" }],
             currentRound: 1,
             currentPlayerIndex: 0,

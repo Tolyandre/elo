@@ -11,7 +11,7 @@ function state(opts: {
     rounds?: (SkullKingRoundEntry | null)[][];
 }): SkullKingGameState {
     return {
-        phase: opts.phase ?? "waiting-for-bids",
+        phase: opts.phase ?? "planning",
         players: [{ id: pid("p1"), name: "Аня" }, { id: pid("p2"), name: "Боря" }],
         currentRound: opts.currentRound ?? 1,
         currentPlayerIndex: 0,
@@ -42,20 +42,20 @@ describe("mergeSkullKingStates", () => {
     });
 
     it("takes the server's scalars when the editor did not change them", () => {
-        const before = state({ phase: "waiting-for-bids", currentRound: 1 });
-        const local = state({ phase: "waiting-for-bids", currentRound: 1 });
-        const fresh = state({ phase: "result-entry", currentRound: 2 });
+        const before = state({ phase: "planning", currentRound: 1 });
+        const local = state({ phase: "planning", currentRound: 1 });
+        const fresh = state({ phase: "trick-counting", currentRound: 2 });
         const merged = mergeSkullKingStates(before, local, fresh);
-        expect(merged.phase).toBe("result-entry");
+        expect(merged.phase).toBe("trick-counting");
         expect(merged.currentRound).toBe(2);
     });
 
     it("keeps the editor's scalar in a race", () => {
-        const before = state({ phase: "waiting-for-bids" });
-        const local = state({ phase: "bid-review" });
-        const fresh = state({ phase: "result-entry" });
+        const before = state({ phase: "planning" });
+        const local = state({ phase: "playing" });
+        const fresh = state({ phase: "trick-counting" });
         const merged = mergeSkullKingStates(before, local, fresh);
-        expect(merged.phase).toBe("bid-review");
+        expect(merged.phase).toBe("playing");
     });
 
     it("adopts the server's round shape (fresh is authoritative)", () => {

@@ -1281,7 +1281,7 @@ export interface paths {
         put?: never;
         /**
          * Submit the connected player's input (bid, round result, or scoring)
-         * @description The payload shape depends on the table's game: skull-king reads `bid` (waiting-for-bids phase) or `actual`+`bonus` (result-entry phase); iaww reads `directVp`+`cells`. A submission is final — the player cannot change it afterwards; only the host can correct it.
+         * @description The payload shape depends on the table's game: skull-king reads `bid` (planning phase) or `actual`+`bonus` (trick-counting phase); iaww reads `directVp`+`cells`. A submission is final — the player cannot change it afterwards; only the host can correct it.
          */
         post: operations["SubmitTable"];
         delete?: never;
@@ -2260,8 +2260,11 @@ export interface components {
         };
         TableGameState: components["schemas"]["SkullKingGameState"] | components["schemas"]["IawwGameState"];
         SkullKingGameState: {
-            /** @enum {string} */
-            phase: "setup" | "bidding" | "waiting-for-bids" | "bid-review" | "result-entry" | "round-complete";
+            /**
+             * @description A round runs planning → plan-announcement → playing → trick-counting → round-complete, then the host starts the next round in `planning`. `setup` is the legacy pre-game phase of tables created by old clients.
+             * @enum {string}
+             */
+            phase: "setup" | "planning" | "plan-announcement" | "playing" | "trick-counting" | "round-complete";
             players: components["schemas"]["TablePlayer"][];
             currentRound: number;
             currentPlayerIndex: number;

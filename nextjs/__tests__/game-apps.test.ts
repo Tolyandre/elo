@@ -29,10 +29,10 @@ describe("game app registry", () => {
         }
     });
 
-    it("skull king: a created table starts round 1 waiting for bids, roster in order", () => {
+    it("skull king: a created table starts round 1 in planning, roster in order", () => {
         const state = gameAppByGameId(GAME_ID_SKULL_KING)!.createInitialState(PLAYERS);
         if (!isSkullKingState(state)) throw new Error("expected a Skull King state");
-        expect(state.phase).toBe("waiting-for-bids");
+        expect(state.phase).toBe("planning");
         expect(state.currentRound).toBe(1);
         expect(state.currentPlayerIndex).toBe(0);
         expect(state.players).toEqual(PLAYERS);
@@ -85,26 +85,26 @@ describe("mergeTableStates", () => {
     });
 
     it("dispatches by the table's game: a same-field race keeps the editor's value", () => {
-        const before = sk("waiting-for-bids", 2);
-        const local = { ...before, phase: "bid-review" as const };
-        const fresh = sk("result-entry", 2);
+        const before = sk("planning", 2);
+        const local = { ...before, phase: "playing" as const };
+        const fresh = sk("trick-counting", 2);
         const merged = mergeTableStates(GAME_ID_SKULL_KING, before, local, fresh) as SkullKingGameState;
-        expect(merged.phase).toBe("bid-review");
+        expect(merged.phase).toBe("playing");
     });
 
     it("a field only the server touched keeps the server's value", () => {
-        const before = sk("waiting-for-bids", 2);
-        const local = { ...before, phase: "bid-review" as const };
-        const fresh = sk("waiting-for-bids", 3);
+        const before = sk("planning", 2);
+        const local = { ...before, phase: "playing" as const };
+        const fresh = sk("planning", 3);
         const merged = mergeTableStates(GAME_ID_SKULL_KING, before, local, fresh) as SkullKingGameState;
-        expect(merged.phase).toBe("bid-review");
+        expect(merged.phase).toBe("playing");
         expect(merged.currentRound).toBe(3);
     });
 
     it("fails loudly for an unregistered game instead of dropping the local edit", () => {
-        const before = sk("waiting-for-bids", 2);
-        const local = { ...before, phase: "bid-review" as const };
-        const fresh = sk("result-entry", 3);
+        const before = sk("planning", 2);
+        const local = { ...before, phase: "playing" as const };
+        const fresh = sk("trick-counting", 3);
         expect(() => mergeTableStates(pid("gUnknown"), before, local, fresh)).toThrow(/no game app/);
     });
 });

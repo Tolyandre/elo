@@ -11,7 +11,7 @@ import {
     EditCellDialog,
     BidButtons,
     ScoreChart,
-    playerTotal, findNextUnfilled, TOTAL_ROUNDS,
+    playerTotal, findNextUnfilled, cardsDealt, TOTAL_ROUNDS,
 } from "@/components/calculators/skull-king";
 import { toStorage as skToStorage } from "@/components/calculators/skull-king/storage";
 import { MatchSaveSection } from "@/components/tables/match-save-section";
@@ -19,6 +19,8 @@ import { CellConflictDialog, useCellConflict } from "@/components/tables/cell-co
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ResultEntryCard } from "./result-entry-card";
+import { SkullKingPhaseIndicator } from "./skull-king-phase-indicator";
+import { HOST_ACTION_LABELS, nextRoundLabel, phaseIndex } from "./phases";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -40,7 +42,10 @@ import type { TableGameViewProps } from "@/components/tables/registry";
 // The phases of a live game: connected players bid and enter their results
 // themselves; the host drives the round transitions, can enter anything by
 // hand (manual bidding / cell edits) and saves the final match. Participants
-// are picked at table creation — there is no setup phase here.
+// are picked at table creation — there is no setup phase here. The round loop
+// (planning → plan-announcement → playing → trick-counting → round-complete),
+// the player-facing names and instructions live in ./phases.ts; the indicator
+// at the top shows everyone at the table where the round is.
 
 /** Cells hold {bid, actual, bonus}; nulls count as equal to absent fields. */
 function roundEntriesEqual(a: RoundEntry | null, b: RoundEntry | null): boolean {
@@ -96,9 +101,27 @@ export function SkullKingGameView({
         setEditCell({ roundIndex, playerIndex });
     }
 
+    // Auto-advance to playing once every plan is in. The last plan picked in
+    // the announcement tabs flips the phase itself (handleBidSelect); this
+    // catches a plan-announcement state that is complete all the same — a
+    // conflict merge that dropped the phase change.
+    useEffect(() => {
+        if (state?.phase !== "plan-announcement" || !isHost) return;
+        const { rounds, currentRound, players } = state;
+        const allBid = players.length > 0 &&
+            (rounds[currentRound - 1] ?? []).slice(0, players.length).every(e => e !== null);
+        if (allBid) {
+            void doPhaseTransition((prev) => {
+                const s = prev as GameState;
+                return { ...s, phase: "playing", currentPlayerIndex: 0 };
+            });
+        }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- advance once per arriving state, like the SSE snapshot that triggered it
+    }, [gameState]);
+
     // Auto-advance to round-complete when all results are filled (triggered via SSE in table mode)
     useEffect(() => {
-        if (state?.phase !== "result-entry" || !isHost) return;
+        if (state?.phase !== "trick-counting" || !isHost) return;
         const { rounds, currentRound, players } = state;
         const allDone = (rounds[currentRound - 1] ?? [])
             .slice(0, players.length)
@@ -163,21 +186,21 @@ export function SkullKingGameView({
                 newRounds[roundIndex].slice(0, players.length).every((e) => e !== null);
 
             if (allBid) {
-                return { ...s, rounds: newRounds, currentPlayerIndex: 0, phase: "bid-review" as const };
+                return { ...s, rounds: newRounds, currentPlayerIndex: 0, phase: "playing" as const };
             }
             const next = findNextUnfilled(playerIndex, players.length, (i) => !!newRounds[roundIndex][i]);
             return { ...s, rounds: newRounds, currentPlayerIndex: next ?? playerIndex };
         });
     }
 
-    async function startResultEntry() {
+    async function startTrickCounting() {
         await doPhaseTransition((prev) => {
             const s = prev as GameState;
             const firstDisconnected = s.players.findIndex(
                 (p) => !connectedPlayerIds.some(id => id === p.id),
             );
             const startIndex = firstDisconnected >= 0 ? firstDisconnected : 0;
-            return { ...s, phase: "result-entry" as const, currentPlayerIndex: startIndex };
+            return { ...s, phase: "trick-counting" as const, currentPlayerIndex: startIndex };
         });
     }
 
@@ -227,7 +250,7 @@ export function SkullKingGameView({
             return {
                 ...s,
                 rounds: newRounds,
-                phase: "waiting-for-bids" as const,
+                phase: "planning" as const,
                 currentRound: nextRound,
                 currentPlayerIndex: 0,
             };
@@ -261,6 +284,19 @@ export function SkullKingGameView({
     // shows its connecting card around this view.
     if (!state) return null;
 
+    // A phase this client does not know — a table stored before the phases
+    // were renamed. There is nothing to play; the host deletes it from the
+    // header and starts a new table.
+    if (phaseIndex(state.phase) < 0) {
+        return (
+            <Card>
+                <CardContent className="py-6 text-center text-sm text-muted-foreground">
+                    Стол создан в старой версии приложения — создайте новый стол.
+                </CardContent>
+            </Card>
+        );
+    }
+
     const { phase, players, currentRound, currentPlayerIndex, rounds } = state;
 
     // For connected players, check if their slot is already filled by host
@@ -274,30 +310,30 @@ export function SkullKingGameView({
     // Running totals of players without a recorded result for the current round
     // stay hidden from a connected player (both in the table's Σ row and in the
     // score chart) until the host enters the results.
-    const hiddenTotalPlayerIndices = phase === "result-entry" && !isHost
+    const hiddenTotalPlayerIndices = phase === "trick-counting" && !isHost
         ? players.map((_, pi) => pi).filter((pi) => (rounds[currentRound - 1]?.[pi]?.actual ?? null) === null)
         : undefined;
 
     return (
         <>
-            {/* ── BIDDING (host manual entry) ────────────────── */}
-            {phase === "bidding" && !isHost && (
-                <div className="space-y-4">
-                    <p className="text-sm text-muted-foreground text-center">Ожидание ведущего...</p>
-                    <Card>
-                        <CardHeader>
-                            <CardTitle>Таблица результатов</CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <GameTable state={state} planRoundIndex={currentRound - 1} />
-                        </CardContent>
-                    </Card>
-                </div>
-            )}
-            {phase === "bidding" && isHost && (
+            <SkullKingPhaseIndicator state={state} isHost={isHost} />
+
+            {/* ── PLAN ANNOUNCEMENT (players announce their plans; the host
+                enters the plans of players without a phone) ──── */}
+            {phase === "plan-announcement" && !isHost && (
                 <Card>
                     <CardHeader>
-                        <CardTitle>Раунд {currentRound} — план взяток</CardTitle>
+                        <CardTitle>Таблица результатов</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <GameTable state={state} planRoundIndex={currentRound - 1} />
+                    </CardContent>
+                </Card>
+            )}
+            {phase === "plan-announcement" && isHost && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>Раунд {currentRound}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <Tabs
@@ -334,21 +370,12 @@ export function SkullKingGameView({
                                 </TabsContent>
                             ))}
                         </Tabs>
-                        {rounds[currentRound - 1]?.slice(0, players.length).every((e) => e !== null) && (
-                            <Button
-                                className="w-full md:h-12 md:text-base"
-                                disabled={isTransitioning}
-                                onClick={() => doPhaseTransition((prev) => ({ ...(prev as GameState), phase: "bid-review" as const, currentPlayerIndex: 0 }))}
-                            >
-                                {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : "Перейти к обзору"}
-                            </Button>
-                        )}
                     </CardContent>
                 </Card>
             )}
 
-            {/* ── WAITING FOR BIDS ───────────────────────────── */}
-            {phase === "waiting-for-bids" && (
+            {/* ── PLANNING ─────────────────────────────────── */}
+            {phase === "planning" && (
                 <div className="space-y-4">
                     {/* Connected player: show only own bid UI */}
                     {!isHost && myPlayerIndex !== null && (
@@ -386,7 +413,7 @@ export function SkullKingGameView({
                         </Card>
                     )}
 
-                    {/* Connected player: read-only table (bids hidden until bid-review) */}
+                    {/* Connected player: read-only table (plans hidden until they are announced) */}
                     {!isHost && (
                         <Card>
                             <CardHeader>
@@ -398,11 +425,11 @@ export function SkullKingGameView({
                         </Card>
                     )}
 
-                    {/* Host: show table + progress + interrupt button */}
+                    {/* Host: show table + progress + the button that ends planning */}
                     {isHost && (
                         <Card>
                             <CardHeader>
-                                <CardTitle>Раунд {currentRound} — ожидание ставок</CardTitle>
+                                <CardTitle>Раунд {currentRound}</CardTitle>
                             </CardHeader>
                             <CardContent className="space-y-4">
                                 <GameTable
@@ -436,14 +463,17 @@ export function SkullKingGameView({
                         const connectedNotBid = players.filter((p, pi) =>
                             connectedPlayerIds.some(id => id === p.id) && !roundData[pi]
                         );
+                        // Every plan is in: the plans are already announced, go
+                        // straight to playing. Otherwise the host enters the
+                        // missing ones in the announcement phase.
                         async function performForceTransition() {
                             if (allBid) {
-                                await doPhaseTransition((prev) => ({ ...(prev as GameState), phase: "bid-review" as const, currentPlayerIndex: 0 }));
+                                await doPhaseTransition((prev) => ({ ...(prev as GameState), phase: "playing" as const, currentPlayerIndex: 0 }));
                             } else {
                                 const firstUnfilled = roundData.findIndex(e => e == null);
                                 await doPhaseTransition((prev) => ({
                                     ...(prev as GameState),
-                                    phase: "bidding" as const,
+                                    phase: "plan-announcement" as const,
                                     currentPlayerIndex: firstUnfilled >= 0 ? firstUnfilled : 0,
                                 }));
                             }
@@ -453,14 +483,14 @@ export function SkullKingGameView({
                                 <AlertDialog>
                                     <AlertDialogTrigger asChild>
                                         <Button className="w-full md:h-12 md:text-base" disabled={isTransitioning}>
-                                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : "Ввести ставки"}
+                                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.planning}
                                         </Button>
                                     </AlertDialogTrigger>
                                     <AlertDialogContent>
                                         <AlertDialogHeader>
-                                            <AlertDialogTitle>Перейти к ручному вводу?</AlertDialogTitle>
+                                            <AlertDialogTitle>Не все ввели план</AlertDialogTitle>
                                             <AlertDialogDescription>
-                                                Не все подключённые игроки ввели план: {connectedNotBid.map(p => p.name).join(", ")}
+                                                Не все подключённые игроки ввели план: {connectedNotBid.map(p => p.name).join(", ")}. Вы сможете ввести их планы вручную.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
@@ -477,22 +507,19 @@ export function SkullKingGameView({
                                 disabled={isTransitioning}
                                 onClick={performForceTransition}
                             >
-                                {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : "Ввести ставки"}
+                                {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.planning}
                             </Button>
                         );
                     })()}
                 </div>
             )}
 
-            {/* ── BID REVIEW ─────────────────────────────── */}
-            {phase === "bid-review" && (
+            {/* ── PLAYING ──────────────────────────────────── */}
+            {phase === "playing" && (
                 <div className="space-y-4">
-                    {!isHost && (
-                        <p className="text-sm text-muted-foreground text-center">Ожидание ведущего...</p>
-                    )}
                     <Card>
                         <CardHeader>
-                            <CardTitle>Раунд {currentRound} — планы введены</CardTitle>
+                            <CardTitle>Раунд {currentRound}</CardTitle>
                         </CardHeader>
                         <CardContent>
                             <GameTable
@@ -508,7 +535,7 @@ export function SkullKingGameView({
                                     </span>
                                     {" "}взяток, раздано карт:{" "}
                                     <span className="text-foreground text-base md:text-lg font-bold tabular-nums">
-                                        {(players.length >= 8 && currentRound >= 9) ? 8 : currentRound}
+                                        {cardsDealt(currentRound, players.length)}
                                     </span>
                                 </p>
                             </div>
@@ -518,20 +545,20 @@ export function SkullKingGameView({
                         <Button
                             className="w-full md:h-12 md:text-base lg:h-14 lg:text-lg"
                             disabled={isTransitioning}
-                            onClick={startResultEntry}
+                            onClick={startTrickCounting}
                         >
-                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : "Ввести результаты"}
+                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.playing}
                         </Button>
                     )}
                 </div>
             )}
 
-            {/* ── RESULT ENTRY ───────────────────────────── */}
-            {phase === "result-entry" && (
+            {/* ── TRICK COUNTING ───────────────────────────── */}
+            {phase === "trick-counting" && (
                 <div className="space-y-4">
                     <Card>
                         <CardHeader>
-                            <CardTitle>Раунд {currentRound} — результаты</CardTitle>
+                            <CardTitle>Раунд {currentRound}</CardTitle>
                         </CardHeader>
                         <CardContent className="space-y-4">
                             {/* Connected player: only own tab */}
@@ -629,12 +656,6 @@ export function SkullKingGameView({
             {/* ── ROUND COMPLETE ─────────────────────────── */}
             {phase === "round-complete" && (
                 <div className="space-y-4">
-                    {!isHost && currentRound < TOTAL_ROUNDS && (
-                        <p className="text-sm text-muted-foreground text-center">Ожидание ведущего...</p>
-                    )}
-                    {currentRound === TOTAL_ROUNDS && !isHost && (
-                        <p className="text-sm text-muted-foreground text-center">Ожидание сохранения ведущим...</p>
-                    )}
                     <Card>
                         <CardHeader>
                             <CardTitle>
@@ -664,7 +685,7 @@ export function SkullKingGameView({
                         >
                             {isTransitioning
                                 ? <Loader2 className="h-5 w-5 animate-spin" />
-                                : `Следующий раунд (${currentRound + 1} / ${TOTAL_ROUNDS})`
+                                : nextRoundLabel(currentRound + 1)
                             }
                         </Button>
                     )}

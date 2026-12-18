@@ -230,7 +230,7 @@ func TestSSE_Events_MatchAddedAndTableLobby(t *testing.T) {
 
 	// A table create on the same connection lands on the lobby topic.
 	state := map[string]any{
-		"phase":              "waiting-for-bids",
+		"phase":              "planning",
 		"players":            []map[string]any{{"id": string(hostPlayer), "name": "SsePlayerA"}, {"id": string(playerB), "name": "SsePlayerB"}},
 		"currentRound":       1,
 		"currentPlayerIndex": 0,
@@ -390,7 +390,7 @@ func TestTables_CreateTableInvitesLinkedUsers(t *testing.T) {
 	defer cancelLobby()
 
 	state, _ := json.Marshal(map[string]any{
-		"phase":              "waiting-for-bids",
+		"phase":              "planning",
 		"players":            []map[string]any{{"id": string(hostPlayer), "name": "SkHost"}, {"id": string(guestPlayer), "name": "SkGuest"}},
 		"currentRound":       1,
 		"currentPlayerIndex": 0,
@@ -564,7 +564,7 @@ func TestTables_TableEvents_ClosedOnHostReset(t *testing.T) {
 	}
 
 	state := map[string]any{
-		"phase":              "waiting-for-bids",
+		"phase":              "planning",
 		"players":            []map[string]any{{"id": string(playerA), "name": "SkCloseA"}, {"id": string(playerB), "name": "SkCloseB"}},
 		"currentRound":       1,
 		"currentPlayerIndex": 0,

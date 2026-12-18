@@ -328,7 +328,7 @@ func TestGameTables_SkullKingSubmitViaGenericEndpoint(t *testing.T) {
 	}
 
 	state := map[string]any{
-		"phase":              "waiting-for-bids",
+		"phase":              "planning",
 		"players":            []map[string]any{{"id": string(playerA), "name": "SkSubHost"}, {"id": string(playerB), "name": "SkSubGuest"}},
 		"currentRound":       1,
 		"currentPlayerIndex": 0,
@@ -351,9 +351,9 @@ func TestGameTables_SkullKingSubmitViaGenericEndpoint(t *testing.T) {
 		t.Errorf("result during bids: %d, want 409", w.Code)
 	}
 
-	// Host moves the game to result-entry; the guest submits the result.
+	// Host moves the game to trick-counting; the guest submits the result.
 	resultState := map[string]any{
-		"phase":              "result-entry",
+		"phase":              "trick-counting",
 		"players":            state["players"],
 		"currentRound":       1,
 		"currentPlayerIndex": 0,
@@ -524,7 +524,7 @@ func TestGameTables_JoinSignalsLobby(t *testing.T) {
 	defer cancelLobby()
 
 	state, _ := json.Marshal(map[string]any{
-		"phase":              "waiting-for-bids",
+		"phase":              "planning",
 		"players":            []map[string]any{{"id": string(hostPlayer), "name": "JlHost"}},
 		"currentRound":       1,
 		"currentPlayerIndex": 0,

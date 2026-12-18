@@ -23,13 +23,17 @@ type skullKingGameState struct {
 	FallbackGameId     *id.ID              `json:"fallbackGameId,omitempty"`
 }
 
+// skullKingPhases is the whitelist of phases a host write may carry. A round
+// runs planning → plan-announcement → playing → trick-counting →
+// round-complete; setup is the legacy pre-game phase of tables created by
+// old clients (ADR-18).
 var skullKingPhases = map[string]bool{
-	"setup":            true,
-	"bidding":          true, // legacy local-only phase; tolerated on old tables
-	"waiting-for-bids": true,
-	"bid-review":       true,
-	"result-entry":     true,
-	"round-complete":   true,
+	"setup":             true,
+	"planning":          true,
+	"plan-announcement": true,
+	"playing":           true,
+	"trick-counting":    true,
+	"round-complete":    true,
 }
 
 // skullKingEntry — the concrete shape of a round entry; used for conflict checks.
@@ -55,8 +59,8 @@ func (skullKingTableGame) normalize(raw json.RawMessage) (json.RawMessage, error
 	return json.Marshal(gs)
 }
 
-// skullKingSubmit is the game's submit shape: a bid (while waiting for bids)
-// or a round result (during result entry).
+// skullKingSubmit is the game's submit shape: a bid (during planning)
+// or a round result (during trick counting).
 type skullKingSubmit struct {
 	Bid    *int `json:"bid"`
 	Actual *int `json:"actual"`
@@ -124,7 +128,7 @@ func slotHoldsEntry(raw json.RawMessage) bool {
 }
 
 func skullKingApplyBid(gs *skullKingGameState, playerID id.ID, bid int) error {
-	if gs.Phase != "waiting-for-bids" {
+	if gs.Phase != "planning" {
 		return ErrWrongPhase
 	}
 
@@ -137,7 +141,7 @@ func skullKingApplyBid(gs *skullKingGameState, playerID id.ID, bid int) error {
 	if roundIdx < 0 {
 		return ErrWrongPhase
 	}
-	// Initialize missing round slots (game may start in waiting-for-bids with empty rounds)
+	// Initialize missing round slots (game may start in planning with empty rounds)
 	for len(gs.Rounds) <= roundIdx {
 		gs.Rounds = append(gs.Rounds, make([]json.RawMessage, 0))
 	}
@@ -156,7 +160,7 @@ func skullKingApplyBid(gs *skullKingGameState, playerID id.ID, bid int) error {
 }
 
 func skullKingApplyResult(gs *skullKingGameState, playerID id.ID, actual int, bonus int) error {
-	if gs.Phase != "result-entry" {
+	if gs.Phase != "trick-counting" {
 		return ErrWrongPhase
 	}
 

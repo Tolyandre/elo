@@ -178,7 +178,7 @@ from *rolling the game back* instead of just freezing it:
   on `/matches/new` picks the game and the participants in seating order
   (drag to reorder — the order the game starts with), and the created
   `game_state` lands directly in the game's first active phase (Skull King:
-  `waiting-for-bids` round 1; IAWW: `scoring`). The per-game setup screens
+  `planning` round 1; IAWW: `scoring`). The per-game setup screens
   and their player selectors are gone; the `?new=1` flow with them. Tables
   still sitting in `setup` from before the deploy render a "create a new
   table" card until they expire (1-day TTL). Backend: no change — the state
@@ -216,3 +216,22 @@ state structs evolve together with the OpenAPI `TableGameState` union the
 frontend is generated from, so a schema-conformant client never trips this;
 when the shape must change, both sides change together — the loud failure is
 the point.
+
+## Addendum (2026-12): Skull King phases are named after the round
+
+The Skull King phase values say what happens in them, and the table shows
+them. A round runs `planning` → `plan-announcement` → `playing` →
+`trick-counting` → `round-complete` (formerly `waiting-for-bids` → `bidding` →
+`bid-review` → `result-entry`). The names, each phase's instruction and the
+host button captions live in `components/tables/skull-king/phases.ts`; a phase
+indicator at the top of the view highlights the current phase for everyone at
+the table. `bidding` is no longer a "legacy, tolerated" value: the
+announcement phase is where the host enters the plans of players without a
+phone, and it ends on its own once every plan is in — the server still keeps
+no phase machine, the host's browser writes every phase change.
+
+This is a breaking change to the stored `game_state.phase` values with **no
+compatibility layer**: a table stored before the deploy renders no phase and
+is rejected on its next host write. That is deliberate — tables live for a
+day and none were in progress at the deploy. `setup` is untouched (still the
+legacy pre-game phase).

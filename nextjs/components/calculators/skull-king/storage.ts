@@ -51,7 +51,7 @@ export function fromStorage(s: SkullKingStorage): GameState {
     );
     return {
         // History mode lands directly in scoring — players are fixed by the match.
-        phase: "result-entry",
+        phase: "trick-counting",
         players: (s.players ?? []).map(p => ({ id: p.player_id, name: p.name })),
         currentRound: s.current_round ?? 1,
         currentPlayerIndex: s.current_player_index ?? 0,

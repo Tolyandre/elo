@@ -17,7 +17,7 @@ func TestTableGameNormalizeAcceptsSchemaShape(t *testing.T) {
 	playerID := id.ID("00000000-0000-0000-0000-0000000000a1")
 
 	skRaw, err := json.Marshal(skullKingGameState{
-		Phase:              "waiting-for-bids",
+		Phase:              "planning",
 		Players:            []TablePlayer{{ID: playerID, Name: "Alice"}},
 		CurrentRound:       1,
 		CurrentPlayerIndex: 0,
@@ -67,7 +67,7 @@ func TestTableGameNormalizeRejectsUnknownField(t *testing.T) {
 	}
 
 	if _, err := (skullKingTableGame{}).normalize(withExtra(skullKingGameState{
-		Phase: "waiting-for-bids", Players: []TablePlayer{{ID: playerID, Name: "A"}}, CurrentRound: 1,
+		Phase: "planning", Players: []TablePlayer{{ID: playerID, Name: "A"}}, CurrentRound: 1,
 	})); !errors.Is(err, ErrInvalidState) {
 		t.Errorf("skull king normalize must reject unknown fields loudly, got %v", err)
 	}
@@ -88,7 +88,7 @@ func TestTableGameNormalizeRejectsUnknownField(t *testing.T) {
 func skullKingBiddingState(t *testing.T, playerID id.ID) json.RawMessage {
 	t.Helper()
 	raw, err := json.Marshal(skullKingGameState{
-		Phase:              "waiting-for-bids",
+		Phase:              "planning",
 		Players:            []TablePlayer{{ID: playerID, Name: "Alice"}},
 		CurrentRound:       1,
 		CurrentPlayerIndex: 0,
@@ -109,7 +109,7 @@ func skullKingSubmitJSON(t *testing.T, in skullKingSubmit) json.RawMessage {
 	return raw
 }
 
-// applyResult over a bid-only slot in result-entry keeps the bid and fills
+// applyResult over a bid-only slot in trick-counting keeps the bid and fills
 // actual — including the bid-0 slot the old code mistook for "unset".
 func assertResultKeepsBid(t *testing.T, bid int) {
 	t.Helper()
@@ -119,7 +119,7 @@ func assertResultKeepsBid(t *testing.T, bid int) {
 		t.Fatal(err)
 	}
 	raw, err := json.Marshal(skullKingGameState{
-		Phase:              "result-entry",
+		Phase:              "trick-counting",
 		Players:            []TablePlayer{{ID: playerID, Name: "Alice"}},
 		CurrentRound:       1,
 		CurrentPlayerIndex: 0,
@@ -154,7 +154,7 @@ func TestSkullKingApplyBidOnNullPaddedRound(t *testing.T) {
 	playerA := id.ID("00000000-0000-0000-0000-0000000000a1")
 	playerB := id.ID("00000000-0000-0000-0000-0000000000a2")
 	raw, err := json.Marshal(skullKingGameState{
-		Phase:              "waiting-for-bids",
+		Phase:              "planning",
 		Players:            []TablePlayer{{ID: playerA, Name: "Alice"}, {ID: playerB, Name: "Bob"}},
 		CurrentRound:       1,
 		CurrentPlayerIndex: 0,

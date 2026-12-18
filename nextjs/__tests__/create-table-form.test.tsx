@@ -216,7 +216,7 @@ describe("CreateTableForm", () => {
         expect(tenant).toBe(pid("tDefault"));
         expect(gameId).toBe(GAME_ID_SKULL_KING);
         // The roster order is the seating order, names resolved for display.
-        expect(state.phase).toBe("waiting-for-bids");
+        expect(state.phase).toBe("planning");
         expect(state.players).toEqual([
             { id: pid("p1"), name: "Дисплей playerA" },
             { id: pid("p2"), name: "Дисплей playerB" },

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PhaseIndicator } from "@/components/ui/phase-indicator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
@@ -151,6 +152,31 @@ export default function StyleguidePage() {
           <Badge variant="outline">Контурный</Badge>
           <Badge variant="destructive">Опасный</Badge>
         </div>
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeader>Фазы (PhaseIndicator)</SectionHeader>
+        <Card>
+          <CardContent>
+            <PhaseIndicator
+              label="Фазы"
+              phases={[
+                { id: "registration", label: "регистрация" },
+                { id: "confirmation", label: "подтверждение" },
+                { id: "game", label: "игра" },
+                { id: "counting", label: "подсчёт" },
+                { id: "results", label: "итоги" },
+              ]}
+              current="game"
+              description="Инструкция текущей фазы: что происходит сейчас и кто это делает."
+            />
+          </CardContent>
+        </Card>
+        <p className="text-sm text-muted-foreground">
+          Пройденные фазы — зелёная галочка (--success), текущая — залита
+          (--primary), остальные приглушены. На телефоне это вертикальная
+          шкала, от sm — горизонтальная полоса.
+        </p>
       </section>
 
       <section className="space-y-3">
