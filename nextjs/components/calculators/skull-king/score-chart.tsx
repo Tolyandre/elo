@@ -32,7 +32,7 @@ const CHART_COLORS = [
     "var(--chart-10)",
 ] as const;
 
-/** One chart point per round: the running total of every player after it. */
+/** One chart point per round (0 is the common start): the running total of every player after it. */
 export type ScoreChartPoint = {
     round: number;
     // Keyed by player id; an absent entry means "no plotted value at this round".
@@ -40,11 +40,12 @@ export type ScoreChartPoint = {
 };
 
 /**
- * Chart twin of the Σ row in GameTable: cumulative totals after each round
- * that has at least one recorded result. A player whose total is hidden
- * (see GameTable's hideTotalPlayerIndices) keeps their line only up to the
- * last fully completed round, so a partially entered round never leaks a
- * hidden total.
+ * Chart twin of the Σ row in GameTable: the common start — every player at 0
+ * before round 1 — followed by the cumulative totals after each round that
+ * has at least one recorded result. A player whose total is hidden (see
+ * GameTable's hideTotalPlayerIndices) keeps their line only up to the last
+ * fully completed round, so a partially entered round never leaks a hidden
+ * total. The start point is chart-only: the table has no round 0 row.
  */
 export function buildScoreChartData(
     state: GameState,
@@ -78,6 +79,15 @@ export function buildScoreChartData(
             point[p.id] = running[pi];
         });
         points.push(point);
+    }
+    // Lines start level at 0 — but only once there is a round to start from,
+    // so a game without any result still reads as "no data".
+    if (points.length > 0) {
+        const start: ScoreChartPoint = { round: 0 };
+        players.forEach((p) => {
+            start[p.id] = 0;
+        });
+        points.unshift(start);
     }
     return points;
 }
