@@ -312,8 +312,7 @@ export function TablePage() {
                                         <AlertDialogHeader>
                                             <AlertDialogTitle>Удалить стол?</AlertDialogTitle>
                                             <AlertDialogDescription>
-                                                Результаты текущей партии будут удалены. Новый стол создаётся
-                                                на странице добавления партии, вкладка «Стол».
+                                                Результаты текущей партии будут удалены.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
