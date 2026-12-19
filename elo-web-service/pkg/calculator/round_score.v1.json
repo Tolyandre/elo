@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://elo/calculator/round-score.v1.json",
+  "title": "Round-score sheet calculator state (v1)",
+  "description": "A rounds × players score sheet. One kind for every game played on such a sheet (Bottle Imp, Poker de los Muertos): they differ only in how many rounds a game has, which total_rounds records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "players", "total_rounds", "rounds"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "players": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["player_id", "name"],
+        "properties": {
+          "player_id": { "type": "string", "minLength": 1, "x-entity-id": true },
+          "name": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "total_rounds": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The length of the game in rounds, fixed when its table was created"
+    },
+    "rounds": {
+      "type": "array",
+      "minItems": 1,
+      "description": "rounds[roundIndex][playerIndex] — the points earned in that round, null until entered; positional, player identity comes from players[].player_id at the matching index. Holds the rounds played, so a finished game has total_rounds rows.",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": ["integer", "null"],
+          "minimum": -999,
+          "maximum": 999
+        }
+      }
+    }
+  }
+}

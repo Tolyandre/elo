@@ -67,4 +67,19 @@ describe("mergeSkullKingStates", () => {
         expect(merged.rounds[0][1]).toEqual(slot(3));
         expect(merged.rounds[1]).toEqual([null, null]);
     });
+
+    it("keeps the row of a next-round transition that lost the version race", () => {
+        // The host starts round 2 — its blank row goes on the state — while
+        // a player's result of round 1 lands. The round pointer moves with
+        // the host's patch, so the row must come along: without it the
+        // connected players' bids of the new round have nowhere to land.
+        const before = state({ rounds: [[slot(2), slot(3)]] });
+        const local = state({ currentRound: 2, rounds: [[slot(2), slot(3)], [null, null]] });
+        const fresh = state({ rounds: [[{ bid: 2, actual: 2, bonus: 0 }, slot(3)]] });
+        const merged = mergeSkullKingStates(before, local, fresh);
+        expect(merged.currentRound).toBe(2);
+        expect(merged.rounds).toHaveLength(2);
+        expect(merged.rounds[0][0]).toEqual({ bid: 2, actual: 2, bonus: 0 });
+        expect(merged.rounds[1]).toEqual([null, null]);
+    });
 });

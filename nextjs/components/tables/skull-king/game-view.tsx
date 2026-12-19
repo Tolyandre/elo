@@ -16,23 +16,22 @@ import {
 import { toStorage as skToStorage } from "@/components/calculators/skull-king/storage";
 import { MatchSaveSection } from "@/components/tables/match-save-section";
 import { CellConflictDialog, useCellConflict } from "@/components/tables/cell-conflict";
-import { Button } from "@/components/ui/button";
+import { EntryProgress } from "@/components/tables/entry-progress";
+import { HostAction } from "@/components/tables/host-action";
+import { PlayerTabs } from "@/components/tables/player-tabs";
+import { TablePhaseIndicator } from "@/components/tables/table-phase-indicator";
+import { nextAfter } from "@/components/tables/turn-order";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ResultEntryCard } from "./result-entry-card";
-import { SkullKingPhaseIndicator } from "./skull-king-phase-indicator";
-import { HOST_ACTION_LABELS, nextRoundLabel, phaseIndex } from "./phases";
 import {
-    AlertDialog,
-    AlertDialogAction,
-    AlertDialogCancel,
-    AlertDialogContent,
-    AlertDialogDescription,
-    AlertDialogFooter,
-    AlertDialogHeader,
-    AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+    HOST_ACTION_LABELS,
+    nextRoundLabel,
+    PHASE_LABELS,
+    phaseDescription,
+    phaseIndex,
+    SKULL_KING_ROUND_PHASES,
+    type SkullKingRoundPhase,
+} from "./phases";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { TableGameViewProps } from "@/components/tables/registry";
@@ -44,8 +43,8 @@ import type { TableGameViewProps } from "@/components/tables/registry";
 // hand (manual bidding / cell edits) and saves the final match. Participants
 // are picked at table creation — there is no setup phase here. The round loop
 // (planning → plan-announcement → playing → trick-counting → round-complete),
-// the player-facing names and instructions live in ./phases.ts; the indicator
-// at the top shows everyone at the table where the round is.
+// the player-facing names and instructions live in ./phases.ts; the shared
+// indicator at the top shows everyone at the table where the round is.
 
 /** Cells hold {bid, actual, bonus}; nulls count as equal to absent fields. */
 function roundEntriesEqual(a: RoundEntry | null, b: RoundEntry | null): boolean {
@@ -229,13 +228,12 @@ export function SkullKingGameView({
             }
             const needsResult = (i: number) => (newRounds[roundIndex][i]?.actual ?? null) === null;
             const isConnected = (i: number) => connectedPlayerIds.some(id => id === players[i].id);
-            const findNext = (candidates: number[]) => {
-                if (candidates.length === 0) return null;
-                return candidates.find(i => i > playerIndex) ?? candidates[0];
-            };
             const disconnectedNeeding = players.map((_, i) => i).filter(i => needsResult(i) && !isConnected(i));
             const connectedNeeding = players.map((_, i) => i).filter(i => needsResult(i) && isConnected(i));
-            const next = findNext(disconnectedNeeding) ?? findNext(connectedNeeding);
+            // The players without a phone first: their results can only come
+            // from the host, so the tab clears them before it lands on anyone
+            // who may still submit their own.
+            const next = nextAfter(playerIndex, disconnectedNeeding) ?? nextAfter(playerIndex, connectedNeeding);
             return { ...s, rounds: newRounds, currentPlayerIndex: next ?? playerIndex };
         });
     }
@@ -298,6 +296,8 @@ export function SkullKingGameView({
     }
 
     const { phase, players, currentRound, currentPlayerIndex, rounds } = state;
+    // A phase this client knows, by the guard above — narrowed for its name and instruction.
+    const roundPhase = phase as SkullKingRoundPhase;
 
     // For connected players, check if their slot is already filled by host
     const mySlotBidSet = myPlayerIndex !== null
@@ -316,7 +316,11 @@ export function SkullKingGameView({
 
     return (
         <>
-            <SkullKingPhaseIndicator state={state} isHost={isHost} />
+            <TablePhaseIndicator
+                phases={SKULL_KING_ROUND_PHASES.map((id) => ({ id, label: PHASE_LABELS[id] }))}
+                current={roundPhase}
+                description={phaseDescription(roundPhase, state, { isHost })}
+            />
 
             {/* ── PLAN ANNOUNCEMENT (players announce their plans; the host
                 enters the plans of players without a phone) ──── */}
@@ -336,25 +340,16 @@ export function SkullKingGameView({
                         <CardTitle>Раунд {currentRound}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        <Tabs
-                            value={String(currentPlayerIndex)}
-                            onValueChange={(v) =>
-                                setGameState((prev) => ({ ...(prev as GameState), currentPlayerIndex: Number(v) }))
+                        <PlayerTabs
+                            players={players}
+                            value={currentPlayerIndex}
+                            onValueChange={(pi) =>
+                                setGameState((prev) => ({ ...(prev as GameState), currentPlayerIndex: pi }))
                             }
+                            isDone={(pi) => !!rounds[currentRound - 1]?.[pi]}
                         >
-                            <TabsList className="flex flex-wrap h-auto gap-1">
-                                {players.map((p, pi) => {
-                                    const hasBid = !!rounds[currentRound - 1]?.[pi];
-                                    return (
-                                        <TabsTrigger key={pi} value={String(pi)} className="gap-1">
-                                            {p.name}
-                                            {hasBid && <Check className="h-3 w-3" />}
-                                        </TabsTrigger>
-                                    );
-                                })}
-                            </TabsList>
-                            {players.map((_, pi) => (
-                                <TabsContent key={pi} value={String(pi)} className="mt-4 space-y-2">
+                            {(pi) => (
+                                <div className="space-y-2">
                                     <p className="text-sm md:text-base">Сколько взяток планируете взять?</p>
                                     <BidButtons
                                         roundNumber={currentRound}
@@ -367,9 +362,9 @@ export function SkullKingGameView({
                                             <Loader2 className="h-4 w-4 animate-spin" /> Сохранение...
                                         </p>
                                     )}
-                                </TabsContent>
-                            ))}
-                        </Tabs>
+                                </div>
+                            )}
+                        </PlayerTabs>
                     </CardContent>
                 </Card>
             )}
@@ -438,21 +433,12 @@ export function SkullKingGameView({
                                     planRoundIndex={currentRound - 1}
                                     onCellClick={(ri, pi) => openCellEdit(ri, pi)}
                                 />
-                                <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm mt-1">
-                                    {players.map((p, pi) => {
-                                        if (!connectedPlayerIds.some(id => id === p.id)) return null;
-                                        const hasBid = !!rounds[currentRound - 1]?.[pi];
-                                        return (
-                                            <div key={pi} className="flex items-center gap-1">
-                                                {hasBid
-                                                    ? <Check className="h-3 w-3 text-success" />
-                                                    : <span className="h-3 w-3 rounded-full border border-muted-foreground inline-block shrink-0" />
-                                                }
-                                                <span className={hasBid ? "text-foreground" : "text-muted-foreground"}>{p.name}</span>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
+                                <EntryProgress
+                                    players={players}
+                                    connectedPlayerIds={connectedPlayerIds}
+                                    isEntered={(pi) => !!rounds[currentRound - 1]?.[pi]}
+                                    className="mt-1"
+                                />
                             </CardContent>
                         </Card>
                     )}
@@ -480,35 +466,26 @@ export function SkullKingGameView({
                         }
                         if (connectedNotBid.length > 0) {
                             return (
-                                <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                        <Button className="w-full md:h-12 md:text-base" disabled={isTransitioning}>
-                                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.planning}
-                                        </Button>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                        <AlertDialogHeader>
-                                            <AlertDialogTitle>Не все ввели план</AlertDialogTitle>
-                                            <AlertDialogDescription>
-                                                Не все подключённые игроки ввели план: {connectedNotBid.map(p => p.name).join(", ")}. Вы сможете ввести их планы вручную.
-                                            </AlertDialogDescription>
-                                        </AlertDialogHeader>
-                                        <AlertDialogFooter>
-                                            <AlertDialogCancel>Отмена</AlertDialogCancel>
-                                            <AlertDialogAction onClick={performForceTransition}>Продолжить</AlertDialogAction>
-                                        </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                </AlertDialog>
+                                <HostAction
+                                    size="md"
+                                    caption={HOST_ACTION_LABELS.planning ?? ""}
+                                    busy={isTransitioning}
+                                    onProceed={performForceTransition}
+                                    confirm={{
+                                        title: "Не все ввели план",
+                                        description: `Не все подключённые игроки ввели план: ${connectedNotBid.map(p => p.name).join(", ")}. Вы сможете ввести их планы вручную.`,
+                                        proceedLabel: "Продолжить",
+                                    }}
+                                />
                             );
                         }
                         return (
-                            <Button
-                                className="w-full md:h-12 md:text-base"
-                                disabled={isTransitioning}
-                                onClick={performForceTransition}
-                            >
-                                {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.planning}
-                            </Button>
+                            <HostAction
+                                size="md"
+                                caption={HOST_ACTION_LABELS.planning ?? ""}
+                                busy={isTransitioning}
+                                onProceed={performForceTransition}
+                            />
                         );
                     })()}
                 </div>
@@ -542,13 +519,12 @@ export function SkullKingGameView({
                         </CardContent>
                     </Card>
                     {isHost && (
-                        <Button
-                            className="w-full md:h-12 md:text-base lg:h-14 lg:text-lg"
-                            disabled={isTransitioning}
-                            onClick={startTrickCounting}
-                        >
-                            {isTransitioning ? <Loader2 className="h-5 w-5 animate-spin" /> : HOST_ACTION_LABELS.playing}
-                        </Button>
+                        <HostAction
+                            size="md"
+                            caption={HOST_ACTION_LABELS.playing ?? ""}
+                            busy={isTransitioning}
+                            onProceed={startTrickCounting}
+                        />
                     )}
                 </div>
             )}
@@ -591,40 +567,26 @@ export function SkullKingGameView({
                             {/* Host: full tab UI */}
                             {isHost && (
                                 <>
-                                    <Tabs
-                                        value={String(currentPlayerIndex)}
-                                        onValueChange={(v) =>
-                                            setGameState((prev) => ({ ...(prev as GameState), currentPlayerIndex: Number(v) }))
+                                    <PlayerTabs
+                                        players={players}
+                                        value={currentPlayerIndex}
+                                        onValueChange={(pi) =>
+                                            setGameState((prev) => ({ ...(prev as GameState), currentPlayerIndex: pi }))
                                         }
+                                        isDone={(pi) => (rounds[currentRound - 1]?.[pi]?.actual ?? null) !== null}
                                     >
-                                        <TabsList className="flex flex-wrap h-auto gap-1">
-                                            {players.map((p, pi) => {
-                                                const hasResult = (rounds[currentRound - 1]?.[pi]?.actual ?? null) !== null;
-                                                return (
-                                                    <TabsTrigger key={pi} value={String(pi)} className="gap-1">
-                                                        {p.name}
-                                                        {hasResult && <Check className="h-3 w-3" />}
-                                                    </TabsTrigger>
-                                                );
-                                            })}
-                                        </TabsList>
-                                        {players.map((p, pi) => {
-                                            const entry = rounds[currentRound - 1]?.[pi];
-                                            return (
-                                                <TabsContent key={pi} value={String(pi)} className="mt-4">
-                                                    <ResultEntryCard
-                                                        player={p}
-                                                        roundNumber={currentRound}
-                                                        bid={entry?.bid ?? 0}
-                                                        initialActual={entry?.actual ?? null}
-                                                        initialBonus={entry?.bonus ?? 0}
-                                                        onSubmit={(actual, bonus) => handleResultSubmit(actual, bonus, pi)}
-                                                        disabled={isSyncing}
-                                                    />
-                                                </TabsContent>
-                                            );
-                                        })}
-                                    </Tabs>
+                                        {(pi) => (
+                                            <ResultEntryCard
+                                                player={players[pi]}
+                                                roundNumber={currentRound}
+                                                bid={rounds[currentRound - 1]?.[pi]?.bid ?? 0}
+                                                initialActual={rounds[currentRound - 1]?.[pi]?.actual ?? null}
+                                                initialBonus={rounds[currentRound - 1]?.[pi]?.bonus ?? 0}
+                                                onSubmit={(actual, bonus) => handleResultSubmit(actual, bonus, pi)}
+                                                disabled={isSyncing}
+                                            />
+                                        )}
+                                    </PlayerTabs>
                                     <div className="mt-4">
                                         <GameTable
                                             state={state}
@@ -678,27 +640,22 @@ export function SkullKingGameView({
                     </Card>
 
                     {isHost && currentRound < TOTAL_ROUNDS && (
-                        <Button
-                            className="w-full md:h-12 md:text-base lg:h-14 lg:text-lg"
-                            disabled={isTransitioning}
-                            onClick={startNextRound}
-                        >
-                            {isTransitioning
-                                ? <Loader2 className="h-5 w-5 animate-spin" />
-                                : nextRoundLabel(currentRound + 1)
-                            }
-                        </Button>
+                        <HostAction
+                            caption={nextRoundLabel(currentRound + 1)}
+                            busy={isTransitioning}
+                            onProceed={startNextRound}
+                        />
                     )}
 
                     {currentRound === TOTAL_ROUNDS && isHost && (
                         <MatchSaveSection selection={campSelection} error={saveError}>
-                            <Button
-                                className="w-full md:h-12 md:text-base lg:h-14 lg:text-lg"
-                                disabled={saving || !me.id}
-                                onClick={saveGame}
-                            >
-                                {saving ? <><Loader2 className="h-4 w-4 animate-spin mr-2 inline" />Сохранение...</> : "Сохранить партию"}
-                            </Button>
+                            <HostAction
+                                caption="Сохранить партию"
+                                busy={saving}
+                                busyLabel="Сохранение..."
+                                disabled={!me.id}
+                                onProceed={saveGame}
+                            />
                         </MatchSaveSection>
                     )}
                 </div>

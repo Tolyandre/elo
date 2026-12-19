@@ -76,6 +76,52 @@ func TestWalkLeavesNonIdValuesAlone(t *testing.T) {
 	}
 }
 
+// The round-score sheet is positional: only players[].player_id carries ids,
+// and the cells (plain numbers) must come back exactly as sent.
+func TestRoundScoreIDsRoundTrip(t *testing.T) {
+	t.Parallel()
+	canonical := "018f6b48-3e0b-7c3f-8d2b-0a1b2c3d4e5f"
+	other := "018f6b48-3e0b-7c3f-8d2b-0a1b2c3d4e60"
+	doc := `{
+		"schema_version": 1,
+		"players": [
+			{"player_id": "` + toBase58ForTest(t, canonical) + `", "name": "A"},
+			{"player_id": "` + toBase58ForTest(t, other) + `", "name": "B"}
+		],
+		"total_rounds": 3,
+		"rounds": [[12, null], [-5, 0]]
+	}`
+
+	canonicalized, err := CanonicalizeIDs(KindRoundScore, json.RawMessage(doc))
+	if err != nil {
+		t.Fatalf("CanonicalizeIDs: %v", err)
+	}
+	var got struct {
+		Players []map[string]any `json:"players"`
+		Rounds  [][2]*int        `json:"rounds"`
+	}
+	if err := json.Unmarshal(canonicalized, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Players[0]["player_id"] != canonical || got.Players[1]["player_id"] != other {
+		t.Errorf("player ids = %v, want canonical %s / %s", got.Players, canonical, other)
+	}
+	if *got.Rounds[0][0] != 12 || got.Rounds[0][1] != nil || *got.Rounds[1][0] != -5 || *got.Rounds[1][1] != 0 {
+		t.Errorf("cells changed: %v", got.Rounds)
+	}
+
+	shortened, err := ShortenIDs(KindRoundScore, canonicalized)
+	if err != nil {
+		t.Fatalf("ShortenIDs: %v", err)
+	}
+	if err := json.Unmarshal(shortened, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Players[0]["player_id"] != toBase58ForTest(t, canonical) {
+		t.Errorf("player_id = %v, want the short form back", got.Players[0]["player_id"])
+	}
+}
+
 func toBase58ForTest(t *testing.T, canonical string) string {
 	t.Helper()
 	return string(id.ID(canonical).Base58())

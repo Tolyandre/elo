@@ -1,8 +1,8 @@
 // The phases of a live Skull King round (ADR-16/ADR-18): the order of the
 // round loop, the player-facing name and instruction of each phase, and the
 // captions of the host buttons that leave them. Pure data and functions — the
-// view (game-view.tsx) owns the transitions, the indicator
-// (skull-king-phase-indicator.tsx) renders this.
+// view (game-view.tsx) owns the transitions, the shared indicator
+// (components/tables/table-phase-indicator.tsx) renders this.
 
 import type { SkullKingGameState } from "@/app/api";
 import { cardsDealt, TOTAL_ROUNDS } from "@/components/calculators/skull-king/scoring";

@@ -94,10 +94,11 @@ TenantMatchesCollection:
                 nullable: true
                 description: >-
                   Identifier of the calculator that produced this match
-                  (e.g. "skull-king", "iaww"). When set, calculator_data is
-                  required and is validated server-side against the JSON Schema
-                  registered for this kind (see pkg/calculator). When absent,
-                  the match was created via the generic form.
+                  (e.g. "skull-king", "iaww", "round-score"). When set,
+                  calculator_data is required and is validated server-side
+                  against the JSON Schema registered for this kind (see
+                  pkg/calculator). When absent, the match was created via the
+                  generic form.
               calculator_data:
                 type: object
                 nullable: true
@@ -369,9 +370,10 @@ MatchItem:
                 nullable: true
                 description: >-
                   Identifier of the calculator that produced this match
-                  (e.g. "skull-king", "iaww"). Validated server-side against the
-                  JSON Schema registered for this kind (see pkg/calculator). Set
-                  to null to clear calculator data on the match.
+                  (e.g. "skull-king", "iaww", "round-score"). Validated
+                  server-side against the JSON Schema registered for this kind
+                  (see pkg/calculator). Set to null to clear calculator data
+                  on the match.
               calculator_data:
                 type: object
                 nullable: true

@@ -143,19 +143,21 @@ Format Go code with `gofmt`; keep packages lowercase and tests named `*_test.go`
 
 Backend (all document/versioned mechanics come from the shared registries — see ADR-09/16):
 
-1. `elo-web-service/pkg/elo/game_ids.go`: well-known game UUID + `Games` map entry (title).
+1. `elo-web-service/pkg/elo/game_ids.go`: well-known game UUID + `Games` map entry (title, and `CalculatorKind` for a game that saves a calculator document).
 2. `elo-web-service/pkg/elo/table_game_<kind>.go`: a `tableGame` implementation — typed state struct + `normalize`/`applySubmit`/`playerIDs` — and a `tableGames` entry in `table_service.go`. The game owns its submit shape (decoded with `decodeSubmit`, which rejects unknown fields); no shared input union to extend.
 3. `elo-web-service/pkg/calculator/<kind>.go` + `<kind>.v1.json`: register the calculator kind (`reg.Register` in init) for history-mode match editing. Mark id properties `"x-entity-id": true`; never key a player by object key.
 4. `openapi/tables.yaml`: submit request-body union + game-state schema variants, then `make generate-api` (openapilint must pass).
 
 Frontend:
 
-5. `components/calculators/<kind>/`: `scoring.ts(x)` (pure scoring + types), `storage.ts` (`STORAGE_VERSION`, `toStorage`/`fromStorage`, `player_id` key convention), `merge.ts` (three-way merge on the shared `threeWay`), and the table/edit UI.
+5. `components/calculators/<kind>/`: `scoring.ts(x)` (pure scoring + types), `storage.ts` (`STORAGE_VERSION`, `toStorage`/`fromStorage`, `player_id` key convention — `playersToStorage`/`playersFromStorage` in `players-storage.ts`), `merge.ts` (three-way merge on the shared `threeWay`; a positional rounds matrix goes through `mergePositionalRounds`), and the table/edit UI.
 6. `components/calculators/registry.ts`: `CalculatorAdapter` entry (editTitle, scoreFromState, toStorage, History).
 7. `components/tables/<kind>/game-view.tsx` + `components/tables/registry.tsx`: live view implementing `TableGameViewProps`, plus the `TABLE_GAMES` entry.
 8. `lib/game-apps.ts`: `GAME_ID_<KIND>` constant and the `GAME_APPS` entry — including `createInitialState`, `statusText`, and `mergeStates` (a game without `mergeStates` fails loudly at conflict time, by design).
 9. `app/matches/edit/<kind>-history.tsx`: saved-match history editor (pattern: `skull-king-history.tsx`).
 10. Tests mirroring `skull-king.test.ts`, `skull-king-merge.test.ts`, `calculator-registry.test.ts`, `calculator-storage.test.ts`; table fixtures live in `__tests__/test-utils.ts`.
+
+A round count the host picks at creation is an opt-in of the `GAME_APPS` entry: `roundChoice(playerCount)` makes the «Стол» tab render the picker (its `default` is the preselected count), and the game's `normalize` must enforce the same range on every host write. The round-score games (Bottle Imp, Poker de los Muertos: `table_game_round_score.go`, `components/calculators/round-score/`, `components/tables/round-score/`) are the reference for that and for two game ids sharing one implementation and one calculator kind. A round-based table view is assembled from the shared blocks in `components/tables/` — `RoundSheet` (`components/calculators/rounds-sheet.tsx`), `PlayerTabs`, `EntryProgress`, `HostAction`, `TablePhaseIndicator`, `nextAfter` — and merges its sheet with `mergePositionalRounds` (`lib/positional-rounds.ts`); extend a block instead of copying it into the game's view.
 
 ## Testing Guidelines
 

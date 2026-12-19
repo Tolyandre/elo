@@ -48,9 +48,10 @@ export function useCellConflict<Target, Value>({
         /**
          * Call from the edit dialog's save. Applies immediately when nothing
          * changed underneath — or the same value was meanwhile saved by
-         * someone else; otherwise raises the conflict dialog.
+         * someone else; otherwise raises the conflict dialog, and `settle`
+         * applies the user's decision.
          */
-        save(target: Target, value: Value) {
+        save(target: Target, value: Value): void {
             const current = readCurrent(target);
             if (isEqual(seen, current) || isEqual(value, current)) {
                 apply(target, value);
@@ -67,13 +68,14 @@ export function useCellConflict<Target, Value>({
     };
 }
 
-/** The counterpart dialog for `useCellConflict().pending`. */
+/** The counterpart dialog for `useCellConflict().pending`. `value` may be
+ * null where the game treats it as a real value (clearing a cell). */
 export function CellConflictDialog<Value>({
     pending,
     format,
     onSettle,
 }: {
-    pending: { value: Value; seen: Value | null; current: Value | null } | null;
+    pending: { value: Value | null; seen: Value | null; current: Value | null } | null;
     format: (value: Value | null) => string;
     onSettle: (apply: boolean) => void;
 }) {

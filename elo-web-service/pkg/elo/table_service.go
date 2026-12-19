@@ -100,6 +100,10 @@ type tableGame interface {
 var tableGames = map[id.ID]tableGame{
 	GameIDSkullKing: skullKingTableGame{},
 	GameIDIAWW:      iawwTableGame{},
+	// One implementation for both round-score games; they differ only in
+	// whether the round count is the game's constant or the host's choice.
+	GameIDBottleImp:         roundScoreTableGame{},
+	GameIDPokerDeLosMuertos: roundScoreTableGame{fixedRounds: 10},
 }
 
 // ─── Service interface ────────────────────────────────────────────────────────

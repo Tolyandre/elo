@@ -13,10 +13,13 @@ import { scoreFromState as skScoreFromState } from "@/components/calculators/sku
 import { toStorage as skToStorage } from "@/components/calculators/skull-king/storage";
 import { scoreFromState as iawwScoreFromState } from "@/components/calculators/iaww/scoring";
 import { toStorage as iawwToStorage } from "@/components/calculators/iaww/storage";
+import { scoreFromState as rsScoreFromState } from "@/components/calculators/round-score/scoring";
+import { toStorage as rsToStorage } from "@/components/calculators/round-score/storage";
 import { SkullKingHistory } from "@/app/matches/edit/skull-king-history";
 import { IawwHistory } from "@/app/matches/edit/iaww-history";
+import { RoundScoreHistory } from "@/app/matches/edit/round-score-history";
 
-export type CalculatorKind = "skull-king" | "iaww";
+export type CalculatorKind = "skull-king" | "iaww" | "round-score";
 
 /** Opaque calculator state at the dispatch seam. */
 export type CalculatorState = unknown;
@@ -53,6 +56,14 @@ export const CALCULATORS: Record<CalculatorKind, CalculatorAdapter> = {
         scoreFromState: (s) => iawwScoreFromState(s as Parameters<typeof iawwScoreFromState>[0]),
         toStorage: (s) => iawwToStorage(s as Parameters<typeof iawwToStorage>[0]) as Record<string, unknown>,
         History: IawwHistory as ComponentType<CalculatorHistoryProps>,
+    },
+    // Bottle Imp and Poker de los Muertos: one kind, one per-round sheet.
+    "round-score": {
+        kind: "round-score",
+        editTitle: "Результаты по раундам — редактирование",
+        scoreFromState: (s) => rsScoreFromState(s as Parameters<typeof rsScoreFromState>[0]),
+        toStorage: (s) => rsToStorage(s as Parameters<typeof rsToStorage>[0]) as Record<string, unknown>,
+        History: RoundScoreHistory as ComponentType<CalculatorHistoryProps>,
     },
 };
 

@@ -6,8 +6,8 @@ import { createRoot } from "react-dom/client";
 import type { Base58ID } from "@/lib/id";
 import { CreateTableForm } from "@/components/tables/create-table-form";
 import { TABLE_SESSION_KEY } from "@/hooks/useTableSession";
-import { GAME_ID_SKULL_KING, GAME_ID_IAWW, TABLE_PAGE_PATH } from "@/lib/game-apps";
-import { createTablePromise, type TableGameState, type TableSummary } from "@/app/api";
+import { GAME_ID_SKULL_KING, GAME_ID_IAWW, GAME_ID_BOTTLE_IMP, GAME_ID_POKER_DE_LOS_MUERTOS, TABLE_PAGE_PATH } from "@/lib/game-apps";
+import { createTablePromise, type RoundScoreGameState, type TableGameState, type TableSummary } from "@/app/api";
 import { toast } from "sonner";
 import { pid, makeSkullKingState, makeTable as makeBaseTable } from "./test-utils";
 
@@ -69,6 +69,9 @@ vi.mock("@/components/player-multi-select", () => ({
             <button data-testid="pick-three" onClick={() => onChange([pid("p1"), pid("p2"), pid("p3")])}>
                 pick
             </button>
+            <button data-testid="pick-two" onClick={() => onChange([pid("p1"), pid("p2")])}>
+                pick two
+            </button>
             <button data-testid="pick-guests" onClick={() => onChange([pid("g1"), pid("g2")])}>
                 guests
             </button>
@@ -118,8 +121,12 @@ function renderForm() {
             ) as HTMLButtonElement,
         gameButtons: () =>
             Array.from(container.querySelectorAll("button")).filter((b) =>
-                ["Skull King", "Этот Безумный Мир"].includes(b.textContent?.trim() ?? ""),
+                ["Skull King", "Этот Безумный Мир", "Бутылочка", "Покер мертвецов"].includes(b.textContent?.trim() ?? ""),
             ),
+        // The round picker of a game whose round count the host picks.
+        roundButtons: () =>
+            Array.from(container.querySelectorAll('[aria-label="Количество раундов"] button')) as HTMLButtonElement[],
+        picker: () => container.querySelector('[aria-label="Количество раундов"]'),
         orderRows: () =>
             Array.from(container.querySelectorAll("[draggable='true']")).map((r) => r.textContent ?? ""),
         rowEl: (index: number) =>
@@ -147,9 +154,9 @@ beforeEach(() => {
 });
 
 describe("CreateTableForm", () => {
-    it("offers both table games with Skull King preselected", () => {
+    it("offers every table game with Skull King preselected", () => {
         const view = renderForm();
-        expect(view.gameButtons()).toHaveLength(2);
+        expect(view.gameButtons()).toHaveLength(4);
         // The selected game is highlighted via the accent border class.
         const selected = view.gameButtons().find((b) => b.className.includes("border-primary"));
         expect(selected?.textContent?.trim()).toBe("Skull King");
@@ -250,6 +257,121 @@ describe("CreateTableForm", () => {
         expect(vi.mocked(createTablePromise).mock.calls[0][1]).toBe(GAME_ID_IAWW);
         const state = vi.mocked(createTablePromise).mock.calls[0][2] as TableGameState;
         expect(state.phase).toBe("scoring");
+        view.unmount();
+    });
+
+    const createdState = () => vi.mocked(createTablePromise).mock.calls[0][2] as unknown as RoundScoreGameState;
+
+    it("Бутылочка: no round picker until the roster is picked, then 1..3 × players with one round per player preselected", () => {
+        const view = renderForm();
+        const choose = () => view.gameButtons().find((b) => b.textContent?.trim() === "Бутылочка")!.click();
+        act(() => {
+            choose();
+        });
+        expect(view.picker()).toBeNull();
+
+        act(() => {
+            view.byTestId("pick-three").click();
+        });
+        const buttons = view.roundButtons();
+        expect(buttons.map((b) => b.textContent?.trim())).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+        expect(buttons.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent?.trim())).toEqual(["3"]);
+
+        // Nothing picked by hand yet: the preselected count follows the roster.
+        act(() => {
+            view.byTestId("pick-two").click();
+        });
+        expect(view.roundButtons().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent?.trim())).toEqual(["2"]);
+        view.unmount();
+    });
+
+    it("Бутылочка: the table is created with the picked round count", async () => {
+        const view = renderForm();
+        act(() => {
+            view.gameButtons().find((b) => b.textContent?.trim() === "Бутылочка")!.click();
+        });
+        act(() => {
+            view.byTestId("pick-three").click();
+        });
+        act(() => {
+            view.roundButtons().find((b) => b.textContent?.trim() === "7")!.click();
+        });
+
+        await act(async () => {
+            view.createButton().click();
+        });
+
+        expect(vi.mocked(createTablePromise).mock.calls[0][1]).toBe(GAME_ID_BOTTLE_IMP);
+        const state = createdState();
+        expect(state.phase).toBe("playing");
+        expect(state.currentRound).toBe(1);
+        expect(state.totalRounds).toBe(7);
+        // The sheet starts with the round being played alone: one empty row.
+        expect(state.rounds).toEqual([[null, null, null]]);
+        expect(state.players.map((p) => p.name)).toEqual(["Дисплей playerA", "Дисплей playerB", "Дисплей playerC"]);
+        view.unmount();
+    });
+
+    it("Бутылочка: nothing picked — one round per player at the table", async () => {
+        const view = renderForm();
+        act(() => {
+            view.gameButtons().find((b) => b.textContent?.trim() === "Бутылочка")!.click();
+        });
+        act(() => {
+            view.byTestId("pick-three").click();
+        });
+        await act(async () => {
+            view.createButton().click();
+        });
+        expect(createdState().totalRounds).toBe(3);
+        view.unmount();
+    });
+
+    it("Бутылочка: a pick that outlives its roster is clamped back into range", async () => {
+        const view = renderForm();
+        act(() => {
+            view.gameButtons().find((b) => b.textContent?.trim() === "Бутылочка")!.click();
+        });
+        act(() => {
+            view.byTestId("pick-three").click();
+        });
+        act(() => {
+            // 9 is the top of the range for three players...
+            view.roundButtons().find((b) => b.textContent?.trim() === "9")!.click();
+        });
+        // ...and past it once a player leaves the table.
+        act(() => {
+            view.byTestId("pick-two").click();
+        });
+        const pressed = view.roundButtons().filter((b) => b.getAttribute("aria-pressed") === "true");
+        // Two players: 1..6, so the pick lands on the top of the new range.
+        expect(pressed.map((b) => b.textContent?.trim())).toEqual(["6"]);
+
+        await act(async () => {
+            view.createButton().click();
+        });
+        expect(createdState().totalRounds).toBe(6);
+        view.unmount();
+    });
+
+    it("Покер мертвецов: no picker — the game is always ten rounds", async () => {
+        const view = renderForm();
+        act(() => {
+            view.gameButtons().find((b) => b.textContent?.trim() === "Покер мертвецов")!.click();
+        });
+        act(() => {
+            view.byTestId("pick-three").click();
+        });
+        expect(view.picker()).toBeNull();
+
+        await act(async () => {
+            view.createButton().click();
+        });
+        expect(vi.mocked(createTablePromise).mock.calls[0][1]).toBe(GAME_ID_POKER_DE_LOS_MUERTOS);
+        const state = createdState();
+        expect(state.phase).toBe("playing");
+        expect(state.totalRounds).toBe(10);
+        expect(state.rounds).toEqual([[null, null, null]]);
         view.unmount();
     });
 

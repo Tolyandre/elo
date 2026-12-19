@@ -235,3 +235,70 @@ compatibility layer**: a table stored before the deploy renders no phase and
 is rejected on its next host write. That is deliberate — tables live for a
 day and none were in progress at the deploy. `setup` is untouched (still the
 legacy pre-game phase).
+
+## Addendum (2026-12): round-score tables; a round count picked at creation; the sheet saved with the match
+
+Bottle Imp (Бутылочка, `…0069`) and Poker de los Muertos (Покер мертвецов,
+`…0016`) are one more table app, written once for both:
+`pkg/elo/table_game_round_score.go` on the server and
+`components/tables/round-score/` in the frontend. The state is a rounds ×
+players score sheet. A round runs `playing` → `score-counting` →
+`round-complete`, the same loop Skull King has where the game allows it:
+nothing is submitted while it is played (the host's button ends it); in
+`score-counting` every connected player submits their own score once
+(`{score}` on the generic submit endpoint, ±999; negative rounds are
+ordinary) while the host collects the row tab by tab — who has no phone
+first — and the phase closes by itself once the row is full; the review then
+starts the next round or saves the match. The host corrects earlier rounds
+while the current one is played, and any cell once its round has ended. A
+cell stores only the points earned in its round; the
+totals are derived, so they cannot drift from the cells. A host edit that
+fills the row's last cell moves to `round-complete` in the same versioned
+write; the effect that closes the phase handles only a last score arriving
+from another player. Splitting the host's score and phase change into two
+writes raced them against the same table version.
+
+- **The sheet holds one row per round reached.** A table is created with the
+  first round's row and «Следующий раунд» appends the next; `normalize`
+  requires exactly `currentRound` rows. No empty future rows are drawn, and a
+  next-round patch that moves the round pointer without its row is not a
+  state. The host's open tab in the counting phase is local UI state — unlike
+  Skull King's `currentPlayerIndex` it is not synced — and fixed for a round:
+  it opens on the first player to enter and moves only by the host's own
+  actions, so a player submitting from their phone never pulls it out from
+  under a host who is typing.
+- **A game may let the host pick its round count.** `GameApp.roundChoice(
+  playerCount)` offers the range (Bottle Imp: 1..3 × players, one round per
+  player preselected — the default follows the roster until the host picks a
+  count of their own); the «Стол» tab on `/new` shows it as a picker next to
+  the participants, and `totalRounds` is then fixed in the state. This stays
+  within "no setup phase on the table": the count depends on the roster size,
+  so it is chosen where the roster is. `normalize` enforces the game's range
+  on every host write — Poker de los Muertos is always 10 rounds, and a later
+  patch cannot move a table out of its range.
+- **The sheet is saved with the match.** Both games share one calculator
+  kind, `round-score` (`pkg/calculator/round_score.v1.json`,
+  `components/calculators/round-score/`): the finished table saves the
+  players' totals together with the per-round sheet as `calculator_data`, and
+  the match reopens in the saved-match editor («Открыть в калькуляторе»),
+  where any cell stays correctable. The document carries no game-specific
+  field — the games differ only in the round count, which is the `GameApp`'s.
+  A game that grows data of its own forks here: optional fields in a `v2`
+  schema with a migrator, or a kind of its own with a one-off move of the
+  existing documents keyed on `matches.game_id`.
+- **Shared table UI**, extracted from the Skull King view and used by both
+  round-based games: `RoundSheet` (`components/calculators/rounds-sheet.tsx`
+  — the rounds × players shell, with a real `<button>` for an editable cell;
+  Skull King's `GameTable` is a thin wrapper over it), `PlayerTabs`,
+  `EntryProgress` (connected players only), `HostAction`,
+  `TablePhaseIndicator` and `nextAfter` (`components/tables/`).
+  `mergePositionalRounds` (`lib/positional-rounds.ts`) is the three-way merge
+  of a positional rounds matrix for both games: the server's matrix is
+  authoritative for the shape, and a row only the host's side added — the
+  next round's row, sent with a patch that lost the version race — is kept,
+  so the sheet never ends up shorter than the round pointer says. (Skull
+  King's merge used to drop such a row; it goes through the helper too now.)
+- Open score cells are blank, like Skull King's missing entries. A round-score
+  edit always saves a valid number: null means that the initial score has not
+  been entered, not a value the correction editor can produce. Completed
+  rounds therefore keep a score in every cell.

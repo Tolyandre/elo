@@ -52,6 +52,40 @@ func TestValidate_IAWW_Valid(t *testing.T) {
 	}
 }
 
+func TestValidate_RoundScore_Valid(t *testing.T) {
+	raw := json.RawMessage(`{
+		"schema_version": 1,
+		"players": [{"player_id":"p1","name":"A"},{"player_id":"p2","name":"B"}],
+		"total_rounds": 5,
+		"rounds": [[12, -5], [null, 0]]
+	}`)
+	if err := Validate(KindRoundScore, raw); err != nil {
+		t.Fatalf("expected ok, got %v", err)
+	}
+}
+
+func TestValidate_RoundScore_Rejected(t *testing.T) {
+	players := `"players": [{"player_id":"p1","name":"A"},{"player_id":"p2","name":"B"}]`
+	cases := map[string]string{
+		"cell above bound":     `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[[1000,null]]}`,
+		"cell below bound":     `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[[-1000,null]]}`,
+		"fractional cell":      `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[[1.5,null]]}`,
+		"cell as text":         `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[["12",null]]}`,
+		"no rounds":            `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[]}`,
+		"no total_rounds":      `{"schema_version":1,` + players + `,"rounds":[[12,null]]}`,
+		"zero total_rounds":    `{"schema_version":1,` + players + `,"total_rounds":0,"rounds":[[12,null]]}`,
+		"too few players":      `{"schema_version":1,"players":[{"player_id":"p1","name":"A"}],"total_rounds":5,"rounds":[[12]]}`,
+		"unknown field":        `{"schema_version":1,` + players + `,"total_rounds":5,"rounds":[[12,null]],"current_round":1}`,
+		"future schema":        `{"schema_version":2,` + players + `,"total_rounds":5,"rounds":[[12,null]]}`,
+		"player id under name": `{"schema_version":1,"players":[{"name":"A"},{"name":"B"}],"total_rounds":5,"rounds":[[12,null]]}`,
+	}
+	for name, raw := range cases {
+		if err := Validate(KindRoundScore, json.RawMessage(raw)); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: expected ErrInvalid, got %v", name, err)
+		}
+	}
+}
+
 func TestValidate_UnknownKind(t *testing.T) {
 	if err := Validate("monopoly", json.RawMessage(`{}`)); !errors.Is(err, ErrUnknownKind) {
 		t.Fatalf("expected ErrUnknownKind, got %v", err)

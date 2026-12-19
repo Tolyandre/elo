@@ -1,14 +1,16 @@
 // Package calculator persists and validates the intermediate state of a game
-// calculator (Skull King, It's a Wonderful World, …) alongside the match it
-// produced, so the match can be re-opened in the same calculator (history mode)
-// and re-edited. See ADR-09.
+// calculator (Skull King, It's a Wonderful World, the round-score sheet, …)
+// alongside the match it produced, so the match can be re-opened in the same
+// calculator (history mode) and re-edited. See ADR-09.
 //
 // Each calculator kind is registered (from init) into the shared versioned
 // document registry (pkg/docregistry): a stable Kind stored in
 // matches.calculator_kind (e.g. "skull-king", "iaww"), a CurrentVersion, an
 // embedded JSON Schema validating calculator_data on write, and per-version
 // migrators applied at startup (see MigrateData) so reads always return the
-// current version.
+// current version. A kind names a document shape: games that record the same
+// document (Bottle Imp and Poker de los Muertos both keep a round-score
+// sheet) share one.
 //
 // Storage shape convention: every player reference lives under a key whose
 // schema entry is marked "x-entity-id": true (currently always "player_id"),
@@ -30,8 +32,9 @@ var schemasFS embed.FS
 // Known calculator kinds. Adding a new kind is additive: register it here,
 // ship a v1 schema + (optionally) migrators, and add the frontend component.
 const (
-	KindSkullKing = "skull-king"
-	KindIAWW      = "iaww" // It's a Wonderful World ("Этот Безумный Мир")
+	KindSkullKing  = "skull-king"
+	KindIAWW       = "iaww"        // It's a Wonderful World ("Этот Безумный Мир")
+	KindRoundScore = "round-score" // rounds × players score sheet (Bottle Imp, Poker de los Muertos)
 )
 
 // ErrUnknownKind is returned when a kind is not in the registry.

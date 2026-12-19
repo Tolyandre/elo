@@ -106,9 +106,9 @@ func (skullKingTableGame) playerIDs(raw json.RawMessage) []id.ID {
 	return ids
 }
 
-// findSkullKingPlayerIndex returns the index of the player with the given app
+// findTablePlayerIndex returns the index of the player with the given app
 // player ID (Players[].ID, canonical after the typed unmarshal), or -1.
-func findSkullKingPlayerIndex(players []TablePlayer, playerID id.ID) int {
+func findTablePlayerIndex(players []TablePlayer, playerID id.ID) int {
 	for i, p := range players {
 		if p.ID == playerID {
 			return i
@@ -132,7 +132,7 @@ func skullKingApplyBid(gs *skullKingGameState, playerID id.ID, bid int) error {
 		return ErrWrongPhase
 	}
 
-	playerIdx := findSkullKingPlayerIndex(gs.Players, playerID)
+	playerIdx := findTablePlayerIndex(gs.Players, playerID)
 	if playerIdx == -1 {
 		return ErrPlayerNotInGame
 	}
@@ -164,7 +164,7 @@ func skullKingApplyResult(gs *skullKingGameState, playerID id.ID, actual int, bo
 		return ErrWrongPhase
 	}
 
-	playerIdx := findSkullKingPlayerIndex(gs.Players, playerID)
+	playerIdx := findTablePlayerIndex(gs.Players, playerID)
 	if playerIdx == -1 {
 		return ErrPlayerNotInGame
 	}

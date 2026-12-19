@@ -2,9 +2,11 @@ import { describe, it, expect } from "vitest";
 import type { Base58ID } from "../lib/id";
 import { scoreFromState as skScoreFromState } from "@/components/calculators/skull-king";
 import { scoreFromState as iawwScoreFromState } from "@/components/calculators/iaww/scoring";
+import { scoreFromState as rsScoreFromState } from "@/components/calculators/round-score/scoring";
 import { getCalculator, isCalculatorKind, CALCULATORS } from "@/components/calculators/registry";
 import type { GameState as SKGameState } from "@/components/calculators/skull-king";
 import type { GameState as IawwGameState } from "@/components/calculators/iaww/scoring";
+import type { GameState as RSGameState } from "@/components/calculators/round-score/scoring";
 
 describe("skull-king scoreFromState", () => {
     it("computes a score per player from the rounds breakdown", () => {
@@ -57,10 +59,24 @@ describe("iaww scoreFromState", () => {
     });
 });
 
+describe("round-score scoreFromState", () => {
+    it("computes a player's score as the sum of their column — empty cells count as nothing", () => {
+        const state: RSGameState = {
+            phase: "round-complete",
+            players: [{ id: "p1" as Base58ID, name: "A" }, { id: "p2" as Base58ID, name: "B" }],
+            currentRound: 3,
+            totalRounds: 3,
+            rounds: [[12, -5], [-3, 7], [null, null]],
+        };
+        expect(rsScoreFromState(state)).toEqual({ p1: 9, p2: 2 });
+    });
+});
+
 describe("calculator registry", () => {
     it("looks up known kinds", () => {
         expect(getCalculator("skull-king")?.kind).toBe("skull-king");
         expect(getCalculator("iaww")?.kind).toBe("iaww");
+        expect(getCalculator("round-score")?.kind).toBe("round-score");
     });
 
     it("returns undefined for unknown kinds", () => {
@@ -69,7 +85,12 @@ describe("calculator registry", () => {
 
     it("isCalculatorKind narrows known kinds", () => {
         expect(isCalculatorKind("skull-king")).toBe(true);
+        expect(isCalculatorKind("round-score")).toBe(true);
         expect(isCalculatorKind("nope")).toBe(false);
+    });
+
+    it("ships exactly the kinds the table games save with", () => {
+        expect(Object.keys(CALCULATORS).sort()).toEqual(["iaww", "round-score", "skull-king"]);
     });
 
     it("each adapter exposes editTitle, scoreFromState, toStorage, History", () => {
@@ -92,5 +113,23 @@ describe("calculator registry", () => {
         };
         // Same result whether called directly or through the adapter.
         expect(skAdapter.scoreFromState(state)).toEqual(skScoreFromState(state));
+    });
+
+    it("the round-score adapter stores the sheet the round-score way — it is the same kind for both games", () => {
+        const rsAdapter = getCalculator("round-score")!;
+        const state: RSGameState = {
+            phase: "round-complete",
+            players: [{ id: "p1" as Base58ID, name: "A" }, { id: "p2" as Base58ID, name: "B" }],
+            currentRound: 2,
+            totalRounds: 2,
+            rounds: [[12, -5], [null, 7]],
+        };
+        expect(rsAdapter.scoreFromState(state)).toEqual(rsScoreFromState(state));
+        expect(rsAdapter.toStorage(state)).toEqual({
+            schema_version: 1,
+            players: [{ player_id: "p1", name: "A" }, { player_id: "p2", name: "B" }],
+            total_rounds: 2,
+            rounds: [[12, -5], [null, 7]],
+        });
     });
 });

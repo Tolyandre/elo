@@ -298,8 +298,10 @@ TableSubmit:
     description: >
       The payload shape depends on the table's game: skull-king reads `bid`
       (planning phase) or `actual`+`bonus` (trick-counting phase);
-      iaww reads `directVp`+`cells`. A submission is final — the player
-      cannot change it afterwards; only the host can correct it.
+      iaww reads `directVp`+`cells`; the round-score games (Bottle Imp, Poker
+      de los Muertos) read `score` (score-counting phase). A submission is
+      final — the player cannot change it afterwards; only the host can
+      correct it.
     security:
       - cookieAuth: []
     parameters:
@@ -317,6 +319,7 @@ TableSubmit:
               - $ref: '#/SkullKingBidInput'
               - $ref: '#/SkullKingResultInput'
               - $ref: '#/IawwScoreInput'
+              - $ref: '#/RoundScoreInput'
     responses:
       "200":
         description: Submission applied
@@ -494,6 +497,7 @@ TableGameState:
   oneOf:
     - $ref: '#/SkullKingGameState'
     - $ref: '#/IawwGameState'
+    - $ref: '#/RoundScoreGameState'
 
 # ─── Skull King ───────────────────────────────────────────────────────────────
 
@@ -645,3 +649,66 @@ IawwGameState:
         - $ref: './common.yaml#/Base58ID'
       nullable: true
   required: [phase, players, entries]
+
+# ─── Round-score games (Bottle Imp, Poker de los Muertos) ────────────────────
+# One state document for both games: a rounds × players score sheet where a
+# round runs playing → score-counting → round-complete and every cell holds
+# the points earned in it.
+
+RoundScoreInput:
+  type: object
+  additionalProperties: false
+  properties:
+    score:
+      type: integer
+      minimum: -999
+      maximum: 999
+      description: >
+        The player's points for the current round (score-counting phase only).
+        Negative scores are ordinary in these games.
+  required: [score]
+
+RoundScoreGameState:
+  type: object
+  properties:
+    phase:
+      type: string
+      enum: [playing, score-counting, round-complete]
+      description: >-
+        A round runs playing → score-counting → round-complete, then the host
+        starts the next round in `playing`. Nothing is entered while the round
+        is played. In `score-counting` every connected player submits their
+        own score once and the host fills in the rest; the phase ends by
+        itself once every player has a score. The host corrects any cell of a
+        played round, in any phase.
+    players:
+      type: array
+      minItems: 2
+      items:
+        $ref: '#/TablePlayer'
+    currentRound:
+      type: integer
+      minimum: 1
+      description: 1-based round the table is on
+    totalRounds:
+      type: integer
+      minimum: 1
+      description: >-
+        Fixed at creation: the host picks it for a game that allows a choice
+        (Bottle Imp: 1..3 × players, one round per player preselected),
+        otherwise it is the game's constant (Poker de los Muertos: 10).
+    rounds:
+      type: array
+      minItems: 1
+      description: >-
+        rounds[roundIndex][playerIndex] — the points earned in that round,
+        null until entered. One row per round up to the current one: the
+        host's next-round transition appends the next row, so rounds that
+        were not played yet are not on the sheet. Running sums are derived,
+        never stored.
+      items:
+        type: array
+        items:
+          type: integer
+          nullable: true
+  required: [phase, players, currentRound, totalRounds, rounds]

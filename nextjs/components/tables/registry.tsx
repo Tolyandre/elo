@@ -4,18 +4,26 @@ import type { Base58ID } from "@/lib/id";
 import type { ComponentType } from "react";
 import type { CampSelection } from "@/hooks/useCampSelection";
 import type { TableGameState, TableSubmitInput, TableSummary } from "@/app/api";
-import { GAME_APPS, type GameApp } from "@/lib/game-apps";
+import {
+    GAME_APPS,
+    GAME_ID_BOTTLE_IMP,
+    GAME_ID_IAWW,
+    GAME_ID_POKER_DE_LOS_MUERTOS,
+    GAME_ID_SKULL_KING,
+    type GameApp,
+} from "@/lib/game-apps";
 
 import { SkullKingGameView } from "./skull-king/game-view";
-import { WakeLockButton } from "./skull-king/wake-lock-button";
 import { IawwGameView } from "./iaww/game-view";
+import { RoundScoreGameView } from "./round-score/game-view";
+import { WakeLockButton } from "./wake-lock-button";
 
-/** The host hands to the save flow when saving the finished match. */
 export type TableMatchPayload = {
     /** Player id → final score. */
     score: Record<string, number>;
-    /** The game's calculator document (storage shape, ADR-09). */
-    calculatorData: Record<string, never>;
+    /** The game's calculator document (storage shape, ADR-09): the per-round
+     * sheet, saved with the match so it can be reopened and corrected. */
+    calculatorData?: Record<string, never>;
 };
 
 /**
@@ -63,10 +71,22 @@ export type TableGameEntry = GameApp & {
     headerExtras?: ComponentType;
 };
 
+// The entry of a game app by id; every game must be bound to its view, so a
+// missing one is a programming error, not an empty slot.
+function bound(id: Base58ID): GameApp {
+    const app = GAME_APPS.find((game) => game.id === id);
+    if (!app) throw new Error(`no game app for game_id ${id}`);
+    return app;
+}
+
 /** Game apps with their UI bindings, for the unified /matches/table page. */
 export const TABLE_GAMES: TableGameEntry[] = [
-    { ...GAME_APPS[0], view: SkullKingGameView, headerExtras: WakeLockButton },
-    { ...GAME_APPS[1], view: IawwGameView },
+    // A host driving a live game keeps the screen from dimming.
+    { ...bound(GAME_ID_SKULL_KING), view: SkullKingGameView, headerExtras: WakeLockButton },
+    { ...bound(GAME_ID_IAWW), view: IawwGameView },
+    // One view for both round-score games; they differ only in the round count.
+    { ...bound(GAME_ID_BOTTLE_IMP), view: RoundScoreGameView, headerExtras: WakeLockButton },
+    { ...bound(GAME_ID_POKER_DE_LOS_MUERTOS), view: RoundScoreGameView, headerExtras: WakeLockButton },
 ];
 
 export function tableGameByGameId(gameId: Base58ID | null | undefined): TableGameEntry | undefined {

@@ -11,12 +11,8 @@ import { VictoryPoints } from "@/components/calculators/iaww/victory-points";
 import { EditDialog } from "@/components/calculators/iaww/edit-dialog";
 import { ScoringTable } from "@/components/calculators/iaww/scoring-table";
 import { MatchSaveSection } from "@/components/tables/match-save-section";
+import { HostAction } from "@/components/tables/host-action";
 import { Button } from "@/components/ui/button";
-import {
-    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-    AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import type { TableGameViewProps } from "@/components/tables/registry";
@@ -251,35 +247,31 @@ export function IawwGameView({
                 </p>
             )}
 
-            {/* Save section (host) */}
+            {/* Save section (host): the confirm lists the final scores */}
             {isHost && (
                 <MatchSaveSection selection={campSelection} error={saveError} className="pt-2">
-                    <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                            <Button className="w-full" disabled={saving || !me.canEdit}>
-                                {saving ? "Сохранение…" : "Сохранить партию"}
-                            </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                            <AlertDialogHeader>
-                                <AlertDialogTitle>Сохранить партию?</AlertDialogTitle>
-                                <AlertDialogDescription asChild>
-                                    <span className="space-y-1 mt-1 flex flex-col">
-                                        {state.players.map((p) => (
-                                            <span key={p.id} className="flex items-center justify-between gap-4">
-                                                <span>{p.name}</span>
-                                                <VictoryPoints value={playerTotal(calcState, p.id)} />
-                                            </span>
-                                        ))}
-                                    </span>
-                                </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                                <AlertDialogCancel>Отмена</AlertDialogCancel>
-                                <AlertDialogAction onClick={saveGame}>Сохранить</AlertDialogAction>
-                            </AlertDialogFooter>
-                        </AlertDialogContent>
-                    </AlertDialog>
+                    <HostAction
+                        size="plain"
+                        caption="Сохранить партию"
+                        busy={saving}
+                        busyLabel="Сохранение…"
+                        disabled={!me.canEdit}
+                        onProceed={saveGame}
+                        confirm={{
+                            title: "Сохранить партию?",
+                            description: (
+                                <span className="space-y-1 mt-1 flex flex-col">
+                                    {state.players.map((p) => (
+                                        <span key={p.id} className="flex items-center justify-between gap-4">
+                                            <span>{p.name}</span>
+                                            <VictoryPoints value={playerTotal(calcState, p.id)} />
+                                        </span>
+                                    ))}
+                                </span>
+                            ),
+                            proceedLabel: "Сохранить",
+                        }}
+                    />
                 </MatchSaveSection>
             )}
 

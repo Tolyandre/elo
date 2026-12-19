@@ -1281,7 +1281,7 @@ export interface paths {
         put?: never;
         /**
          * Submit the connected player's input (bid, round result, or scoring)
-         * @description The payload shape depends on the table's game: skull-king reads `bid` (planning phase) or `actual`+`bonus` (trick-counting phase); iaww reads `directVp`+`cells`. A submission is final — the player cannot change it afterwards; only the host can correct it.
+         * @description The payload shape depends on the table's game: skull-king reads `bid` (planning phase) or `actual`+`bonus` (trick-counting phase); iaww reads `directVp`+`cells`; the round-score games (Bottle Imp, Poker de los Muertos) read `score` (score-counting phase). A submission is final — the player cannot change it afterwards; only the host can correct it.
          */
         post: operations["SubmitTable"];
         delete?: never;
@@ -2258,7 +2258,7 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
         };
-        TableGameState: components["schemas"]["SkullKingGameState"] | components["schemas"]["IawwGameState"];
+        TableGameState: components["schemas"]["SkullKingGameState"] | components["schemas"]["IawwGameState"] | components["schemas"]["RoundScoreGameState"];
         SkullKingGameState: {
             /**
              * @description A round runs planning → plan-announcement → playing → trick-counting → round-complete, then the host starts the next round in `planning`. `setup` is the legacy pre-game phase of tables created by old clients.
@@ -2397,6 +2397,20 @@ export interface components {
             row: string;
             coeff: number;
             count: number;
+        };
+        RoundScoreGameState: {
+            /**
+             * @description A round runs playing → score-counting → round-complete, then the host starts the next round in `playing`. Nothing is entered while the round is played. In `score-counting` every connected player submits their own score once and the host fills in the rest; the phase ends by itself once every player has a score. The host corrects any cell of a played round, in any phase.
+             * @enum {string}
+             */
+            phase: "playing" | "score-counting" | "round-complete";
+            players: components["schemas"]["TablePlayer"][];
+            /** @description 1-based round the table is on */
+            currentRound: number;
+            /** @description Fixed at creation: the host picks it for a game that allows a choice (Bottle Imp: 1..3 × players, one round per player preselected), otherwise it is the game's constant (Poker de los Muertos: 10). */
+            totalRounds: number;
+            /** @description rounds[roundIndex][playerIndex] — the points earned in that round, null until entered. One row per round up to the current one: the host's next-round transition appends the next row, so rounds that were not played yet are not on the sheet. Running sums are derived, never stored. */
+            rounds: (number | null)[][];
         };
         CreateTableRequest: {
             id: components["schemas"]["Base58ID"];
@@ -2583,6 +2597,10 @@ export interface components {
             cells: components["schemas"]["IawwCell"][];
             /** @description Marks the player's column finished (locks it for the player). Omitted behaves as true — legacy one-shot submits. */
             done?: boolean;
+        };
+        RoundScoreInput: {
+            /** @description The player's points for the current round (score-counting phase only). Negative scores are ordinary in these games. */
+            score: number;
         };
     };
     responses: never;
@@ -4394,7 +4412,7 @@ export interface operations {
                     camp_arena_ids?: components["schemas"]["Base58ID"][];
                     /** @description The desired tournament-link state (ADR-26). true — the match must be out of the bracket: a stored slot link is detached (the same re-evaluation and audit as the organizer detach). false — the match must be counted: it is attached to the unique fitting playing slot (same game, exactly the seated players); when nothing fits it is a 409 — a playing slot has no recorded promotions, so attaching can never invalidate played history. Omitted — the association is left untouched. A request whose desired state already holds is a no-op. */
                     skip_tournament_link?: boolean;
-                    /** @description Identifier of the calculator that produced this match (e.g. "skull-king", "iaww"). Validated server-side against the JSON Schema registered for this kind (see pkg/calculator). Set to null to clear calculator data on the match. */
+                    /** @description Identifier of the calculator that produced this match (e.g. "skull-king", "iaww", "round-score"). Validated server-side against the JSON Schema registered for this kind (see pkg/calculator). Set to null to clear calculator data on the match. */
                     calculator_kind?: string | null;
                     /** @description Intermediate calculator state. Opaque at the OpenAPI layer; validated against a per-calculator-kind JSON Schema in the Go handler. Required when calculator_kind is non-null. */
                     calculator_data?: Record<string, never> | null;
@@ -6248,7 +6266,7 @@ export interface operations {
                     camp_arena_ids?: components["schemas"]["Base58ID"][];
                     /** @description Explicit opt-out from tournament bracket acceptance (ADR-26). When the match exactly fits a playing slot (same game, exactly the seated players) the server links it by default — the form checkbox is default-checked. Send true to keep the match out of the bracket; fitting is always verified server-side. */
                     skip_tournament_link?: boolean;
-                    /** @description Identifier of the calculator that produced this match (e.g. "skull-king", "iaww"). When set, calculator_data is required and is validated server-side against the JSON Schema registered for this kind (see pkg/calculator). When absent, the match was created via the generic form. */
+                    /** @description Identifier of the calculator that produced this match (e.g. "skull-king", "iaww", "round-score"). When set, calculator_data is required and is validated server-side against the JSON Schema registered for this kind (see pkg/calculator). When absent, the match was created via the generic form. */
                     calculator_kind?: string | null;
                     /** @description Intermediate calculator state (round-by-round / cell-by-cell breakdown). Opaque at the OpenAPI layer; validated against a per-calculator-kind JSON Schema in the Go handler. Stored in a normalized shape where every player reference lives under a key named "player_id", which the schema marks as an entity id so the Go handler canonicalizes it at the boundary. */
                     calculator_data?: Record<string, never> | null;
@@ -7585,7 +7603,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SkullKingBidInput"] | components["schemas"]["SkullKingResultInput"] | components["schemas"]["IawwScoreInput"];
+                "application/json": components["schemas"]["SkullKingBidInput"] | components["schemas"]["SkullKingResultInput"] | components["schemas"]["IawwScoreInput"] | components["schemas"]["RoundScoreInput"];
             };
         };
         responses: {

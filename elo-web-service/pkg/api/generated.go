@@ -855,6 +855,27 @@ func (e MatchesMatchMode) Valid() bool {
 	}
 }
 
+// Defines values for TablesRoundScoreGameStatePhase.
+const (
+	TablesRoundScoreGameStatePhasePlaying       TablesRoundScoreGameStatePhase = "playing"
+	TablesRoundScoreGameStatePhaseRoundComplete TablesRoundScoreGameStatePhase = "round-complete"
+	TablesRoundScoreGameStatePhaseScoreCounting TablesRoundScoreGameStatePhase = "score-counting"
+)
+
+// Valid indicates whether the value is a known member of the TablesRoundScoreGameStatePhase enum.
+func (e TablesRoundScoreGameStatePhase) Valid() bool {
+	switch e {
+	case TablesRoundScoreGameStatePhasePlaying:
+		return true
+	case TablesRoundScoreGameStatePhaseRoundComplete:
+		return true
+	case TablesRoundScoreGameStatePhaseScoreCounting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TenantsTenantArenaMembershipMode.
 const (
 	TenantsTenantArenaMembershipModeAll         TenantsTenantArenaMembershipMode = "all"
@@ -2760,6 +2781,31 @@ type TablesIawwScoreInput struct {
 	Done *bool `json:"done,omitempty"`
 }
 
+// TablesRoundScoreGameState defines model for tables_RoundScoreGameState.
+type TablesRoundScoreGameState struct {
+	// CurrentRound 1-based round the table is on
+	CurrentRound int `json:"currentRound"`
+
+	// Phase A round runs playing → score-counting → round-complete, then the host starts the next round in `playing`. Nothing is entered while the round is played. In `score-counting` every connected player submits their own score once and the host fills in the rest; the phase ends by itself once every player has a score. The host corrects any cell of a played round, in any phase.
+	Phase   TablesRoundScoreGameStatePhase `json:"phase"`
+	Players []TablePlayer                  `json:"players"`
+
+	// Rounds rounds[roundIndex][playerIndex] — the points earned in that round, null until entered. One row per round up to the current one: the host's next-round transition appends the next row, so rounds that were not played yet are not on the sheet. Running sums are derived, never stored.
+	Rounds [][]*int `json:"rounds"`
+
+	// TotalRounds Fixed at creation: the host picks it for a game that allows a choice (Bottle Imp: 1..3 × players, one round per player preselected), otherwise it is the game's constant (Poker de los Muertos: 10).
+	TotalRounds int `json:"totalRounds"`
+}
+
+// TablesRoundScoreGameStatePhase A round runs playing → score-counting → round-complete, then the host starts the next round in `playing`. Nothing is entered while the round is played. In `score-counting` every connected player submits their own score once and the host fills in the rest; the phase ends by itself once every player has a score. The host corrects any cell of a played round, in any phase.
+type TablesRoundScoreGameStatePhase string
+
+// TablesRoundScoreInput defines model for tables_RoundScoreInput.
+type TablesRoundScoreInput struct {
+	// Score The player's points for the current round (score-counting phase only). Negative scores are ordinary in these games.
+	Score int `json:"score"`
+}
+
 // TablesSkullKingBidInput defines model for tables_SkullKingBidInput.
 type TablesSkullKingBidInput struct {
 	Bid int `json:"bid"`
@@ -3067,7 +3113,7 @@ type UpdateMatchJSONBody struct {
 	// CalculatorData Intermediate calculator state. Opaque at the OpenAPI layer; validated against a per-calculator-kind JSON Schema in the Go handler. Required when calculator_kind is non-null.
 	CalculatorData *map[string]interface{} `json:"calculator_data,omitempty"`
 
-	// CalculatorKind Identifier of the calculator that produced this match (e.g. "skull-king", "iaww"). Validated server-side against the JSON Schema registered for this kind (see pkg/calculator). Set to null to clear calculator data on the match.
+	// CalculatorKind Identifier of the calculator that produced this match (e.g. "skull-king", "iaww", "round-score"). Validated server-side against the JSON Schema registered for this kind (see pkg/calculator). Set to null to clear calculator data on the match.
 	CalculatorKind *string `json:"calculator_kind,omitempty"`
 
 	// CampArenaIds The desired camp arena set (ADR-27). The server diffs it against the stored links — attaching and detaching as needed, each change audited and both camps recalculated. Every requested arena must exist, be a camp, and its window must contain the new match date. Omit to keep the stored links untouched; a date moved outside a linked camp without detaching it is a 409.
@@ -3293,7 +3339,7 @@ type CreateTenantMatchJSONBody struct {
 	// CalculatorData Intermediate calculator state (round-by-round / cell-by-cell breakdown). Opaque at the OpenAPI layer; validated against a per-calculator-kind JSON Schema in the Go handler. Stored in a normalized shape where every player reference lives under a key named "player_id", which the schema marks as an entity id so the Go handler canonicalizes it at the boundary.
 	CalculatorData *map[string]interface{} `json:"calculator_data,omitempty"`
 
-	// CalculatorKind Identifier of the calculator that produced this match (e.g. "skull-king", "iaww"). When set, calculator_data is required and is validated server-side against the JSON Schema registered for this kind (see pkg/calculator). When absent, the match was created via the generic form.
+	// CalculatorKind Identifier of the calculator that produced this match (e.g. "skull-king", "iaww", "round-score"). When set, calculator_data is required and is validated server-side against the JSON Schema registered for this kind (see pkg/calculator). When absent, the match was created via the generic form.
 	CalculatorKind *string `json:"calculator_kind,omitempty"`
 
 	// CampArenaIds Optional camp arena IDs (ADR-27) this match belongs to. Each arena must exist, be a camp, and its window must contain the match date; the links become part of the camp's stats.
@@ -4304,6 +4350,32 @@ func (t *TableGameState) MergeIawwGameState(v IawwGameState) error {
 	return err
 }
 
+// AsTablesRoundScoreGameState returns the union data inside the TableGameState as a TablesRoundScoreGameState
+func (t TableGameState) AsTablesRoundScoreGameState() (TablesRoundScoreGameState, error) {
+	var body TablesRoundScoreGameState
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTablesRoundScoreGameState overwrites any union data inside the TableGameState as the provided TablesRoundScoreGameState
+func (t *TableGameState) FromTablesRoundScoreGameState(v TablesRoundScoreGameState) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTablesRoundScoreGameState performs a merge with any union data inside the TableGameState, using the provided TablesRoundScoreGameState
+func (t *TableGameState) MergeTablesRoundScoreGameState(v TablesRoundScoreGameState) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t TableGameState) MarshalJSON() ([]byte, error) {
 	b, err := t.union.MarshalJSON()
 	return b, err
@@ -4382,6 +4454,32 @@ func (t *SubmitTableJSONBody) FromTablesIawwScoreInput(v TablesIawwScoreInput) e
 
 // MergeTablesIawwScoreInput performs a merge with any union data inside the SubmitTableJSONBody, using the provided TablesIawwScoreInput
 func (t *SubmitTableJSONBody) MergeTablesIawwScoreInput(v TablesIawwScoreInput) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsTablesRoundScoreInput returns the union data inside the SubmitTableJSONBody as a TablesRoundScoreInput
+func (t SubmitTableJSONBody) AsTablesRoundScoreInput() (TablesRoundScoreInput, error) {
+	var body TablesRoundScoreInput
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromTablesRoundScoreInput overwrites any union data inside the SubmitTableJSONBody as the provided TablesRoundScoreInput
+func (t *SubmitTableJSONBody) FromTablesRoundScoreInput(v TablesRoundScoreInput) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeTablesRoundScoreInput performs a merge with any union data inside the SubmitTableJSONBody, using the provided TablesRoundScoreInput
+func (t *SubmitTableJSONBody) MergeTablesRoundScoreInput(v TablesRoundScoreInput) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err

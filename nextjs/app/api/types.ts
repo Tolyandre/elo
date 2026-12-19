@@ -47,10 +47,13 @@ export type IawwGameState = components["schemas"]["IawwGameState"];
 export type IawwEntry = components["schemas"]["IawwEntry"];
 export type IawwCell = components["schemas"]["IawwCell"];
 export type IawwScoreInput = components["schemas"]["IawwScoreInput"];
+export type RoundScoreGameState = components["schemas"]["RoundScoreGameState"];
+export type RoundScoreScoreInput = components["schemas"]["RoundScoreInput"];
 export type TableSubmitInput =
     | components["schemas"]["SkullKingBidInput"]
     | components["schemas"]["SkullKingResultInput"]
-    | components["schemas"]["IawwScoreInput"];
+    | components["schemas"]["IawwScoreInput"]
+    | components["schemas"]["RoundScoreInput"];
 export type PlayerStats = components["schemas"]["PlayerStats"];
 export type PlayerGameCollection = components["schemas"]["PlayerGameCollection"];
 export type PlayerCollectionGame = components["schemas"]["PlayerCollectionGame"];

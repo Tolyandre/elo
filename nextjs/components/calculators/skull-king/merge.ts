@@ -4,9 +4,11 @@
 // overwriting: slots only one side touched keep that side, a slot both sides
 // changed to the same entry collapses, and a real same-slot race keeps the
 // editor's value (last write wins — the informed choice happens in the edit
-// dialog). Mirrors components/calculators/iaww/merge.
+// dialog). The matrix itself merges in lib/positional-rounds; the scalars
+// follow the same rule. Mirrors components/calculators/iaww/merge.
 
 import type { SkullKingGameState, SkullKingRoundEntry } from "@/app/api";
+import { mergePositionalRounds } from "@/lib/positional-rounds";
 import { threeWay } from "@/lib/three-way";
 
 type RoundSlot = SkullKingRoundEntry | null;
@@ -15,10 +17,6 @@ function slotSame(a: RoundSlot, b: RoundSlot): boolean {
     if (a === b) return true;
     if (!a || !b) return false;
     return a.bid === b.bid && a.actual === b.actual && a.bonus === b.bonus;
-}
-
-function threeWaySlot(base: RoundSlot, local: RoundSlot, fresh: RoundSlot): RoundSlot {
-    return slotSame(local, base) ? fresh : local;
 }
 
 export function mergeSkullKingStates(
@@ -35,13 +33,6 @@ export function mergeSkullKingStates(
             local.currentPlayerIndex,
             fresh.currentPlayerIndex,
         ),
-        // fresh.rounds is authoritative for the shape; slots merge three-way.
-        rounds: fresh.rounds.map((freshRound, ri) => {
-            const baseRound = before.rounds[ri] ?? [];
-            const localRound = local.rounds[ri] ?? [];
-            return freshRound.map((freshSlot, pi) =>
-                threeWaySlot(baseRound[pi] ?? null, localRound[pi] ?? null, freshSlot ?? null),
-            );
-        }),
+        rounds: mergePositionalRounds(before.rounds, local.rounds, fresh.rounds, slotSame),
     };
 }

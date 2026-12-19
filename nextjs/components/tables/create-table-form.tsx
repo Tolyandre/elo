@@ -12,6 +12,7 @@ import { useTenantScope, useTenantMembership } from "@/app/tenantScopeContext";
 import { participantsMembershipIssue } from "@/lib/tenant-members";
 import { writeTableSession } from "@/hooks/useTableSession";
 import { GAME_APPS, gameAppByGameId, TABLE_PAGE_PATH } from "@/lib/game-apps";
+import { clampRounds } from "@/components/calculators/round-score/scoring";
 import { PlayerMultiSelect } from "@/components/player-multi-select";
 import { PlayerOrderList } from "@/components/tables/player-order-list";
 import { Button } from "@/components/ui/button";
@@ -38,9 +39,17 @@ export function CreateTableForm() {
 
     const [gameId, setGameId] = useState<Base58ID>(GAME_APPS[0].id);
     const [playerIds, setPlayerIds] = useState<Base58ID[]>([]);
+    // The host's pick in a game's round picker (null = the default, which for
+    // Bottle Imp is one round per player and so follows the roster). The pick
+    // outlives the roster it was made for, so it is clamped on every use.
+    const [pickedRounds, setPickedRounds] = useState<number | null>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const app = gameAppByGameId(gameId);
+    // Only a game whose round count the host picks (Bottle Imp) offers a
+    // range, and it follows the roster size.
+    const roundChoice = app?.roundChoice?.(playerIds.length) ?? null;
+    const rounds = roundChoice ? clampRounds(pickedRounds ?? undefined, roundChoice) : undefined;
     const canCreate = !!(me.isAuthenticated && me.playerId) && !!tenantId;
     const membershipIssue = tenant && membershipKnown
         ? participantsMembershipIssue(playerIds, memberIds, tenant.arena_membership_mode, tenant.name)
@@ -61,7 +70,7 @@ export function CreateTableForm() {
             // The table belongs to the community it is created under (ADR-36
             // phase 7): the server re-checks the seating against the tenant's
             // openness mode.
-            const table = await createTablePromise(tenantId, app.id, app.createInitialState(players));
+            const table = await createTablePromise(tenantId, app.id, app.createInitialState(players, rounds));
             // The table page resumes the host session from localStorage; the
             // ?id= binding it lands on keeps the URL shareable (ADR-25:
             // cross-route navigation goes through the router, same-route
@@ -130,6 +139,33 @@ export function CreateTableForm() {
                             return player ? playerDisplayName(player) : id;
                         }}
                     />
+                )}
+
+                {/* The round count depends on how many sit at the table, so it
+                    is picked after the roster (games that decide it themselves
+                    skip this). */}
+                {roundChoice && playerIds.length >= (app?.minPlayers ?? 2) && (
+                    <div className="space-y-2">
+                        <p className="text-sm font-medium text-muted-foreground">Количество раундов:</p>
+                        <div className="flex flex-wrap gap-2" role="group" aria-label="Количество раундов">
+                            {Array.from({ length: roundChoice.max - roundChoice.min + 1 }, (_, i) => {
+                                const n = roundChoice.min + i;
+                                const selected = n === rounds;
+                                return (
+                                    <Button
+                                        key={n}
+                                        type="button"
+                                        size="sm"
+                                        variant={selected ? "default" : "outline"}
+                                        aria-pressed={selected}
+                                        onClick={() => setPickedRounds(n)}
+                                    >
+                                        {n}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                    </div>
                 )}
 
                 <Button

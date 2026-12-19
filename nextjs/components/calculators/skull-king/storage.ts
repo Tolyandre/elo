@@ -6,12 +6,11 @@
 // boundary automatically — see ADR-09. rounds[][] are positional (the index
 // identifies the player) and therefore contain no player ids.
 
+import { playersFromStorage, playersToStorage, type StoragePlayer } from "@/components/calculators/players-storage";
 import type { GameState, RoundEntry } from "./scoring";
 import type { Base58ID } from "@/lib/id";
 
 export const STORAGE_VERSION = 1 as const;
-
-type StoragePlayer = { player_id: Base58ID; name: string };
 
 type StorageEntry = { bid: number; actual: number | null; bonus: number };
 
@@ -28,7 +27,7 @@ export type SkullKingStorage = {
 export function toStorage(state: GameState): SkullKingStorage {
     return {
         schema_version: STORAGE_VERSION,
-        players: state.players.map(p => ({ player_id: p.id, name: p.name })),
+        players: playersToStorage(state.players),
         current_round: state.currentRound,
         current_player_index: state.currentPlayerIndex,
         rounds: state.rounds.map(round =>
@@ -52,7 +51,7 @@ export function fromStorage(s: SkullKingStorage): GameState {
     return {
         // History mode lands directly in scoring — players are fixed by the match.
         phase: "trick-counting",
-        players: (s.players ?? []).map(p => ({ id: p.player_id, name: p.name })),
+        players: playersFromStorage(s.players),
         currentRound: s.current_round ?? 1,
         currentPlayerIndex: s.current_player_index ?? 0,
         rounds,
