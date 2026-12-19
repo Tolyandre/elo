@@ -16,6 +16,11 @@ vi.mock("sonner", async () => {
     return mockSonnerModule();
 });
 
+vi.mock("@/components/calculators/round-score/score-chart", async (importOriginal) => {
+    const original = await importOriginal<typeof import("@/components/calculators/round-score/score-chart")>();
+    return { ...original, ScoreChart: () => <div data-testid="score-chart" /> };
+});
+
 const { RoundScoreGameView } = await import("@/components/tables/round-score/game-view");
 
 const pid = (s: string) => s as Base58ID;
@@ -220,6 +225,15 @@ describe("RoundScoreGameView — the score sheet", () => {
         expect(row(view.container, 3)?.dataset.state).toBeUndefined();
     });
 
+    it("shows the score chart once a score exists and hides it while every round is empty", () => {
+        const view = mountView(state());
+        expect(view.container.querySelector('[data-testid="score-chart"]')).not.toBeNull();
+
+        view.set(state({ rounds: [[...EMPTY_ROW], [...EMPTY_ROW], [...EMPTY_ROW]] }));
+        expect(view.container.querySelector('[data-testid="score-chart"]')).toBeNull();
+        expect(text(view.container)).not.toContain("График очков");
+    });
+
     it("host: the round being played is read-only; its cells open once the round ends", () => {
         for (const phase of ["playing", "score-counting", "round-complete"] as const) {
             const view = mountView(state({ phase }));
@@ -245,12 +259,12 @@ describe("RoundScoreGameView — the score sheet", () => {
 });
 
 describe("RoundScoreGameView — playing phase", () => {
-    it("host: «Играйте раунд», and «Завершение раунда» moves on to the counting", async () => {
+    it("host: «Играйте раунд», and «Подсчёт очков» moves on to the counting", async () => {
         const s = state({ phase: "playing" });
         const view = mountView(s);
         expect(currentPhase(view.container)).toBe("игра");
         expect(text(view.container)).toContain("Играйте раунд");
-        await click(buttonByCaption(view.container, "Завершение раунда"));
+        await click(buttonByCaption(view.container, "Подсчёт очков"));
         expect(transitionResult(view.doPhaseTransition, s).phase).toBe("score-counting");
     });
 
@@ -346,7 +360,7 @@ describe("RoundScoreGameView — counting phase (host)", () => {
         expect(tabs(view.container).map((t) => t.textContent?.trim())).toEqual(["Аня", "Боря", "Вера"]);
         // Only Аня's tab carries the check icon.
         expect(tabs(view.container).map((t) => t.querySelector("svg") !== null)).toEqual([true, false, false]);
-        expect(buttonByCaption(view.container, "Завершение раунда")).toBeNull();
+        expect(buttonByCaption(view.container, "Подсчёт очков")).toBeNull();
     });
 
     it("opens on the first player without a score — who has no phone to enter it themselves goes first", () => {

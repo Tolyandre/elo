@@ -10,6 +10,7 @@ import {
     formatScore,
     playersWithoutScore,
     RoundScoreSheet,
+    ScoreChart,
     scoreFromState,
     ScoreEntryCard,
     ScoreFieldForm,
@@ -433,6 +434,19 @@ export function RoundScoreGameView({
                         </MatchSaveSection>
                     )}
                 </div>
+            )}
+
+            {/* Players' score chart: shown at the bottom of every in-game phase
+                once at least one round score exists. */}
+            {rounds.some((round) => round.some((score) => score !== null)) && (
+                <Card>
+                    <CardHeader>
+                        <CardTitle>График очков</CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <ScoreChart state={state} />
+                    </CardContent>
+                </Card>
             )}
 
             {/* Edit cell dialog (host only) */}

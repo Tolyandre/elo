@@ -2,6 +2,7 @@ export { EditScoreDialog, ScoreFieldForm } from "./edit-score-dialog";
 export type { CellTarget } from "./edit-score-dialog";
 export { ScoreEntryCard } from "./score-entry-card";
 export { RoundScoreSheet } from "./round-score-sheet";
+export { ScoreChart, buildScoreChartData } from "./score-chart";
 export {
     appendRound,
     createInitialState,

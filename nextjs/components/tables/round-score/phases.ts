@@ -52,7 +52,7 @@ export function phaseDescription(
 
 /** The host button that ends the round being played. The counting phase has
     no button of its own: it ends by itself once every score is in. */
-export const END_ROUND_LABEL = "Завершение раунда";
+export const END_ROUND_LABEL = "Подсчёт очков";
 
 /** The host button that starts `round` (round-complete of the round before). */
 export function nextRoundLabel(round: number, totalRounds: number): string {

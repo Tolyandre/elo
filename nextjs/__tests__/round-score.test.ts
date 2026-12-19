@@ -172,7 +172,7 @@ describe("round-score phases", () => {
     });
 
     it("names the host's buttons", () => {
-        expect(END_ROUND_LABEL).toBe("Завершение раунда");
+        expect(END_ROUND_LABEL).toBe("Подсчёт очков");
         expect(nextRoundLabel(4, 5)).toBe("Следующий раунд (4 / 5)");
     });
 });
