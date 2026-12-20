@@ -33,6 +33,12 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-info: var(--info);
+  /* Year review (ADR-40): the story cards' fixed night palette. */
+  --color-review-bg: var(--review-bg);
+  --color-review-fg: var(--review-fg);
+  --color-review-muted: var(--review-muted);
+  --color-review-accent: var(--review-accent);
+  --color-review-segment: var(--review-segment);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -49,6 +55,54 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* Year review (ADR-40) motion: a card's entrance (from the side it arrives)
+   and the confetti fall over a celebrating card. The confetti reads its
+   sideways drift from --confetti-drift, set per piece. */
+@theme {
+  --animate-review-rise: review-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-review-rise-left: review-rise-left 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-review-confetti: review-confetti-fall 2.8s linear both;
+
+  @keyframes review-rise {
+    from {
+      opacity: 0;
+      transform: translateX(28px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes review-rise-left {
+    from {
+      opacity: 0;
+      transform: translateX(-28px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes review-confetti-fall {
+    from {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    80% {
+      opacity: 1;
+    }
+    to {
+      transform: translate3d(var(--confetti-drift, 0px), 640px, 0) rotate(560deg);
+      opacity: 0;
+    }
+  }
+}
+
+/* The year review card's glow (ADR-40): a gradient, hence a class rather
+   than a --color-* token; its color is the --review-glow variable. */
+.review-card-glow {
+  background: radial-gradient(120% 70% at 50% 0%, var(--review-glow), transparent 70%);
 }
 
 :root {
@@ -71,6 +125,14 @@
   --success: oklch(0.527 0.154 150.069);
   --warning: oklch(0.555 0.163 48.998);
   --info: oklch(0.488 0.217 264.376);
+  /* Year review (ADR-40): the story cards keep their night look in both
+     themes, so these are declared once, outside the .dark override. */
+  --review-bg: oklch(0.24 0.055 290);
+  --review-fg: oklch(0.98 0.012 90);
+  --review-muted: oklch(0.85 0.03 88);
+  --review-accent: oklch(0.87 0.15 88);
+  --review-segment: oklch(1 0 0 / 16%);
+  --review-glow: oklch(0.62 0.17 310 / 45%);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);

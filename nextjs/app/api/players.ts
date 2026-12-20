@@ -1,6 +1,6 @@
 // Players and their stats.
 import { client, unwrap } from "./client";
-import type { PlayerGameCollection, PlayerStats } from "./types";
+import type { PlayerGameCollection, PlayerStats, YearReview } from "./types";
 import type { Base58ID } from "@/lib/id";
 
 export async function getPlayersPromise(tenant?: Base58ID) {
@@ -34,6 +34,15 @@ export async function deletePlayerPromise(playerId: Base58ID) {
 export async function getPlayerStatsPromise(id: Base58ID, opts: { tenant: Base58ID }): Promise<PlayerStats> {
     return (await unwrap(client.GET("/players/{id}/stats", {
         params: { path: { id }, query: { tenant: opts.tenant } },
+    }))).data;
+}
+
+// The «Итоги года» cards (ADR-40): the player's year in the community's feed.
+// The payload carries ids and counts only — names and box art come from the
+// catalogs. Degenerate stats are omitted by the server.
+export async function getPlayerYearReviewPromise(id: Base58ID, opts: { tenant: Base58ID; year: number }): Promise<YearReview> {
+    return (await unwrap(client.GET("/players/{id}/year-review", {
+        params: { path: { id }, query: { tenant: opts.tenant, year: opts.year } },
     }))).data;
 }
 

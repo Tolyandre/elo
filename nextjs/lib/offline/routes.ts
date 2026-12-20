@@ -42,6 +42,7 @@ export const PAGES = [
     "/oauth2-callback",
     "/offline",
     "/players/collection",
+    "/players/review",
     "/players/view",
     "/settings",
     "/styleguide",

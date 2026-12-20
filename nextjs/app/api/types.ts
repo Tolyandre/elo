@@ -59,6 +59,7 @@ export type PlayerGameCollection = components["schemas"]["PlayerGameCollection"]
 export type PlayerCollectionGame = components["schemas"]["PlayerCollectionGame"];
 export type GameEloStat = components["schemas"]["GameEloStat"];
 export type GameMatchStat = components["schemas"]["GameMatchStat"];
+export type YearReview = components["schemas"]["YearReview"];
 export type Tournament = components["schemas"]["Tournament"];
 export type TournamentInput = components["schemas"]["TournamentInput"];
 export type TournamentGame = components["schemas"]["TournamentGame"];

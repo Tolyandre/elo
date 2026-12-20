@@ -324,3 +324,17 @@ type User struct {
 	PlayerID            *id.ID      `json:"player_id"`
 	LegacyIntID         pgtype.Int4 `json:"legacy_int_id"`
 }
+
+type YearReviewCache struct {
+	TenantID   id.ID           `json:"tenant_id"`
+	PlayerID   id.ID           `json:"player_id"`
+	Year       int32           `json:"year"`
+	Version    int64           `json:"version"`
+	Payload    json.RawMessage `json:"payload"`
+	ComputedAt time.Time       `json:"computed_at"`
+}
+
+type YearReviewCacheState struct {
+	ID      bool  `json:"id"`
+	Version int64 `json:"version"`
+}

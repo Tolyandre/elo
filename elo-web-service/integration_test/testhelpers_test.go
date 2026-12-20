@@ -227,6 +227,7 @@ func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string
 	r.GET("/players", strictWrapper.ListPlayers)
 	r.GET("/players/recent", o.DeserializeUser(), strictWrapper.ListRecentPlayers)
 	r.GET("/players/:id/stats", strictWrapper.GetPlayerStats)
+	r.GET("/players/:id/year-review", strictWrapper.GetPlayerYearReview)
 	// Player game collection: public read, editor-gated writes (any user with
 	// the edit permission manages any shelf, like main.go).
 	r.GET("/players/:id/collection", strictWrapper.GetPlayerGameCollection)
@@ -252,6 +253,14 @@ func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string
 	r.POST("/games", o.DeserializeUser(), a.RequireEditor(), strictWrapper.CreateGame)
 	r.PATCH("/games/:id", o.DeserializeUser(), a.RequireEditor(), strictWrapper.PatchGame)
 	r.DELETE("/games/:id", o.DeserializeUser(), a.RequireEditor(), strictWrapper.DeleteGame)
+	// Tags: the shared game-tag vocabulary, as in main.go (the year review's
+	// protected tags among them, ADR-40).
+	r.GET("/tags", strictWrapper.ListTags)
+	r.POST("/tags", o.DeserializeUser(), a.RequireEditor(), strictWrapper.CreateTag)
+	r.PATCH("/tags/:id", o.DeserializeUser(), a.RequireEditor(), strictWrapper.PatchTag)
+	r.DELETE("/tags/:id", o.DeserializeUser(), a.RequireEditor(), strictWrapper.DeleteTag)
+	r.POST("/games/:id/tags", o.DeserializeUser(), a.RequireEditor(), strictWrapper.AddGameTag)
+	r.DELETE("/games/:id/tags/:tagId", o.DeserializeUser(), a.RequireEditor(), strictWrapper.RemoveGameTag)
 	// Arenas (ADR-24): public reads, editor-gated writes.
 	r.GET("/arenas", strictWrapper.ListArenas)
 	r.POST("/arenas", o.DeserializeUser(), a.RequireEditor(), strictWrapper.CreateArena)

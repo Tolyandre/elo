@@ -107,4 +107,8 @@ var (
 	ErrCompetitiveMismatch = errors.New("соревновательная партия принимает очки игроков и не принимает общий игровой результат")
 	ErrModeContradictsGame = errors.New("режим партии противоречит режиму игры")
 	ErrCoopGameNotAllowed  = errors.New("кооперативные игры не участвуют в турнирах и рынках")
+
+	// Year review (ADR-40): the well-known rows its stats are keyed on.
+	ErrWellKnownTagDeleteForbidden    = errors.New("этот тег используется в итогах года и не может быть удалён")
+	ErrWellKnownPlayerDeleteForbidden = errors.New("этот игрок используется в итогах года и не может быть удалён")
 )

@@ -261,6 +261,9 @@ func (s *StrictServer) DeletePlayer(ctx context.Context, request DeletePlayerReq
 	case err == nil:
 	case domainStatusCode(err) == http.StatusNotFound:
 		return DeletePlayer404JSONResponse{Status: StatusFail, Message: "player not found"}, nil
+	case errors.Is(err, elo.ErrWellKnownPlayerDeleteForbidden):
+		// The sentinel reads as the user-facing reason: the frontend toasts the message verbatim.
+		return DeletePlayer400JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	case domainStatusCode(err) == http.StatusBadRequest:
 		return DeletePlayer400JSONResponse{Status: StatusFail, Message: "cannot delete player with matches"}, nil
 	default:
@@ -371,6 +374,106 @@ func (s *StrictServer) GetPlayerStats(ctx context.Context, request GetPlayerStat
 			WorstGamesByEloEarned: worstGamesByElo,
 		},
 	}, nil
+}
+
+// GetPlayerYearReview serves the «Итоги года» cards (ADR-40): the player's
+// statistics for one UTC year over the ?tenant='s feed, read through the
+// database cache. The player and the tenant resolve exactly as in
+// GetPlayerStats. The payload carries ids and counts — the client resolves
+// names and box art from the catalogs.
+func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlayerYearReviewRequestObject) (GetPlayerYearReviewResponseObject, error) {
+	playerID := parseIDParam(request.Id)
+
+	player, err := s.api.PlayerService.GetPlayer(ctx, playerID)
+	if err != nil {
+		if domainStatusCode(err) == http.StatusNotFound {
+			return GetPlayerYearReview404JSONResponse{Status: StatusFail, Message: "player not found"}, nil
+		}
+		return nil, err
+	}
+
+	// The tenant check is the profile's: the named tenant must exist (its
+	// main arena resolves), or the year has no feed to be read from.
+	if _, err := s.resolveDisplayArena(ctx, request.Params.Tenant); err != nil {
+		if errors.Is(err, errTenantRequired) {
+			return GetPlayerYearReview400JSONResponse{Status: StatusFail, Message: "tenant query parameter is required"}, nil
+		}
+		if db.IsNoRows(err) {
+			return GetPlayerYearReview404JSONResponse{Status: StatusFail, Message: "tenant not found"}, nil
+		}
+		return nil, err
+	}
+
+	review, err := s.api.PlayerService.YearReview(ctx, parseIDParam(request.Params.Tenant), playerID, request.Params.Year)
+	switch {
+	case errors.Is(err, elo.ErrYearReviewYearInvalid):
+		return GetPlayerYearReview400JSONResponse{Status: StatusFail, Message: "year must be between 2000 and 2100"}, nil
+	case err != nil:
+		return nil, err
+	}
+
+	stats := review.Stats
+	out := YearReview{
+		PlayerId:         player.ID,
+		PlayerName:       player.Name,
+		TenantId:         parseIDParam(request.Params.Tenant),
+		Year:             request.Params.Year,
+		AvailableYears:   review.AvailableYears,
+		TotalMatches:     stats.TotalMatches,
+		Score67Matches:   reviewCount(stats.Score67Matches),
+		Score42Matches:   reviewCount(stats.Score42Matches),
+		ZeroScoreMatches: reviewCount(stats.ZeroScoreMatches),
+	}
+	if g := stats.MostPlayedGame; g != nil {
+		out.MostPlayedGame = &YearReviewGameCount{GameId: g.GameID, Matches: g.Matches}
+	}
+	if g := stats.BestWinRateGame; g != nil {
+		out.BestWinrateGame = yearReviewWinRate(g)
+	}
+	if g := stats.WorstWinRateGame; g != nil {
+		out.WorstWinrateGame = yearReviewWinRate(g)
+	}
+	if o := stats.MostBeatenOpponent; o != nil {
+		out.MostBeatenOpponent = yearReviewOpponent(o)
+	}
+	if o := stats.Nemesis; o != nil {
+		out.Nemesis = yearReviewOpponent(o)
+	}
+	if r := stats.TerraformingMars; r != nil {
+		out.TerraformingMars = &YearReviewRatio{
+			PlayerMatches:     r.PlayerMatches,
+			ReferencePlayerId: r.ReferencePlayerID,
+			ReferenceMatches:  r.ReferenceMatches,
+			Percent:           r.Percent,
+		}
+	}
+	if sh := stats.EuroShare; sh != nil {
+		out.EuroShare = yearReviewShare(sh)
+	}
+	if sh := stats.BribesShare; sh != nil {
+		out.BribesShare = yearReviewShare(sh)
+	}
+	return GetPlayerYearReview200JSONResponse{Status: StatusSuccess, Data: out}, nil
+}
+
+// reviewCount is a count the API omits at zero: a degenerate stat has no card.
+func reviewCount(n int) *int {
+	if n == 0 {
+		return nil
+	}
+	return &n
+}
+
+func yearReviewWinRate(g *elo.ReviewWinRate) *YearReviewWinRate {
+	return &YearReviewWinRate{GameId: g.GameID, Wins: g.Wins, Matches: g.Matches, Percent: g.Percent}
+}
+
+func yearReviewOpponent(o *elo.ReviewOpponent) *YearReviewOpponent {
+	return &YearReviewOpponent{PlayerId: o.PlayerID, Matches: o.Matches}
+}
+
+func yearReviewShare(sh *elo.ReviewShare) *YearReviewShare {
+	return &YearReviewShare{PlayerMatches: sh.PlayerMatches, CommunityMatches: sh.CommunityMatches, Percent: sh.Percent}
 }
 
 // ---------------------------------------------------------------------------

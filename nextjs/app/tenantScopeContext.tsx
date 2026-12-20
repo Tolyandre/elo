@@ -24,9 +24,11 @@ const TENANT_STORAGE_KEY = "current-tenant-id";
 // navigation. /new and /matches/edit are among them: their forms create and
 // edit under the tenant, so the URL must always name it — a created or
 // edited match lands in that tenant's feed, and a stale default would be a
-// silent mismatch.
+// silent mismatch. The player profile and its year review (ADR-40) are too:
+// a shared link must name the community the numbers are read from.
 function pageHonorsTenant(pathname: string | null): boolean {
-    return pathname === "/" || (pathname?.startsWith("/players/view") ?? false) || pathname === "/new" || pathname === "/matches/edit";
+    const honorsPrefix = (prefix: string) => pathname?.startsWith(prefix) ?? false;
+    return pathname === "/" || honorsPrefix("/players/view") || honorsPrefix("/players/review") || pathname === "/new" || pathname === "/matches/edit";
 }
 
 export type TenantScope = {

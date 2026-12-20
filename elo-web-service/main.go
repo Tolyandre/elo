@@ -120,6 +120,7 @@ func main() {
 	// "Недавние" picker candidates for the signed-in user — before /players/:id.
 	router.GET("/players/recent", oauth2Handler.DeserializeUser(), strictWrapper.ListRecentPlayers)
 	router.GET("/players/:id/stats", strictWrapper.GetPlayerStats)
+	router.GET("/players/:id/year-review", strictWrapper.GetPlayerYearReview)
 	// The game collection ("Коллекция игр") is public to read; its writes are
 	// editor-gated like every other write — any user with the edit permission
 	// may manage any player's shelf (changes land in the audit log).

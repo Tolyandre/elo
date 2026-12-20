@@ -161,4 +161,13 @@ describe("TenantScopeProvider resolution chain (ADR-36, explicit only)", () => {
         expect(capturedRef.current?.tenantId).toBe(BLUE_MEN);
         expect(window.location.search).toBe(`?tenant=${BLUE_MEN}`);
     });
+
+    it("writes the stored tenant into the URL on the year review (a shared link names its community)", () => {
+        state.pathname = "/players/review";
+        localStorage.setItem("current-tenant-id", JSON.stringify(BLUE_MEN));
+
+        renderScope().unmount();
+        expect(capturedRef.current?.tenantId).toBe(BLUE_MEN);
+        expect(window.location.search).toBe(`?tenant=${BLUE_MEN}`);
+    });
 });

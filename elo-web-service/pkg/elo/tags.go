@@ -110,6 +110,11 @@ func (s *TagService) UpdateTagName(ctx context.Context, tagID id.ID, name string
 }
 
 func (s *TagService) DeleteTag(ctx context.Context, tagID id.ID, actor id.ID) (db.Tag, error) {
+	// A well-known tag is not deletable (ADR-40): a year review stat is keyed
+	// on its id, and deleting the tag detaches it from every game.
+	if IsProtectedTag(tagID) {
+		return db.Tag{}, ErrWellKnownTagDeleteForbidden
+	}
 	// DeleteTag returns the deleted row, so the audit event captures the name
 	// without a pre-read. The join rows go with it via ON DELETE CASCADE.
 	var deleted db.Tag
@@ -126,10 +131,15 @@ func (s *TagService) DeleteTag(ctx context.Context, tagID id.ID, actor id.ID) (d
 
 // AddGameTag/RemoveGameTag change which matches a tag-conditioned arena sees
 // (ADR-24): the arenas are marked for a full recalculation and the background
-// worker drains them (debounced — tag toggling can come in bursts).
+// worker drains them (debounced — tag toggling can come in bursts). The year
+// review's tag stats (ADR-40) read the same links, so its cache is invalidated
+// in the same transaction.
 func (s *TagService) AddGameTag(ctx context.Context, gameID, tagID id.ID) error {
 	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if err := q.AddGameTag(ctx, db.AddGameTagParams{GameID: gameID, TagID: tagID}); err != nil {
+			return err
+		}
+		if err := bumpYearReviewVersion(ctx, q); err != nil {
 			return err
 		}
 		return s.Arenas.MarkTagFilteredArenasStale(ctx, q)
@@ -139,6 +149,9 @@ func (s *TagService) AddGameTag(ctx context.Context, gameID, tagID id.ID) error 
 func (s *TagService) RemoveGameTag(ctx context.Context, gameID, tagID id.ID) error {
 	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if err := q.RemoveGameTag(ctx, db.RemoveGameTagParams{GameID: gameID, TagID: tagID}); err != nil {
+			return err
+		}
+		if err := bumpYearReviewVersion(ctx, q); err != nil {
 			return err
 		}
 		return s.Arenas.MarkTagFilteredArenasStale(ctx, q)

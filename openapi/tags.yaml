@@ -162,7 +162,7 @@ TagItem:
             schema:
               $ref: './common.yaml#/ApiSuccessMessage'
       "400":
-        description: Bad request
+        description: Bad request (a well-known tag the year review is keyed on, ADR-40)
         content:
           application/json:
             schema:

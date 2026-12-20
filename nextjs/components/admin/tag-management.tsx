@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createTagPromise, deleteTagPromise, patchTagPromise, Tag } from "@/app/api";
 import { useTags } from "@/app/tagsContext";
 import { useMe } from "@/app/meContext";
+import { PROTECTED_TAG_IDS } from "@/lib/protected-ids";
 import { ConfirmDialog, ConfirmDialogWithContent, useConfirmAction } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -91,6 +92,11 @@ export function TagManagement() {
                     <div className="space-y-2">
                         {sortedTags.map((tag) => {
                             const unused = tag.game_count === 0;
+                            // A protected tag stays whatever its usage: the backend refuses it (ADR-40).
+                            const protectedTag = PROTECTED_TAG_IDS.has(tag.id);
+                            const deleteHint = protectedTag
+                                ? "Системный тег: на нём держатся итоги года, удалить нельзя"
+                                : unused ? undefined : "Сначала уберите тег у всех игр";
                             return (
                                 <div key={tag.id} className="border rounded p-3 flex justify-between items-center gap-2 flex-wrap">
                                     <div className="min-w-0">
@@ -114,9 +120,9 @@ export function TagManagement() {
                                         <Button
                                             variant="destructive"
                                             size="sm"
-                                            disabled={!canEdit || !unused}
+                                            disabled={!canEdit || !unused || protectedTag}
                                             onClick={() => del.trigger(tag)}
-                                            title={unused ? undefined : "Сначала уберите тег у всех игр"}
+                                            title={deleteHint}
                                         >
                                             Удалить
                                         </Button>

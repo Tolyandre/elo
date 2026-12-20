@@ -43,6 +43,18 @@ components:
       $ref: './players.yaml#/GameEloStat'
     PlayerStats:
       $ref: './players.yaml#/PlayerStats'
+    YearReview:
+      $ref: './players.yaml#/YearReview'
+    YearReviewGameCount:
+      $ref: './players.yaml#/YearReviewGameCount'
+    YearReviewWinRate:
+      $ref: './players.yaml#/YearReviewWinRate'
+    YearReviewOpponent:
+      $ref: './players.yaml#/YearReviewOpponent'
+    YearReviewRatio:
+      $ref: './players.yaml#/YearReviewRatio'
+    YearReviewShare:
+      $ref: './players.yaml#/YearReviewShare'
     PlayerCollectionGame:
       $ref: './players.yaml#/PlayerCollectionGame'
     PlayerGameCollection:
@@ -241,6 +253,8 @@ paths:
     $ref: './players.yaml#/PlayersRecent'
   /players/{id}/stats:
     $ref: './players.yaml#/PlayerStatsPath'
+  /players/{id}/year-review:
+    $ref: './players.yaml#/PlayerYearReviewPath'
   /players/{id}/collection:
     $ref: './players.yaml#/PlayerCollectionPath'
   /players/{id}/collection/{gameId}:

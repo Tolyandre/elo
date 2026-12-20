@@ -226,7 +226,7 @@ PlayerItem:
             schema:
               $ref: './common.yaml#/ApiSuccessMessage'
       "400":
-        description: Bad request (e.g. player has matches)
+        description: Bad request (player has matches, or is a well-known player the year review is keyed on, ADR-40)
         content:
           application/json:
             schema:
@@ -293,6 +293,71 @@ PlayerStatsPath:
               $ref: './common.yaml#/ApiError'
       "404":
         description: Player not found
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+
+PlayerYearReviewPath:
+  get:
+    operationId: GetPlayerYearReview
+    tags: [players]
+    summary: Get the player's year-in-review statistics
+    description: >-
+      The «Итоги года» cards (ADR-40): the player's statistics for one UTC
+      calendar year over the tenant's feed — every match the community's
+      openness rule admits at the match date, coop included. Computed on
+      request and cached in the database; every write that can change the
+      inputs (a match create or edit, a game's tag set, the tenant's openness
+      or club composition) invalidates the cache. Degenerate stats — absent
+      or zero — are omitted, so the client renders only the cards that have
+      something to say. The payload carries ids and counts only: the client
+      resolves names and box art from the catalogs, so a rename never stales
+      the cache.
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: tenant
+        in: query
+        required: true
+        schema:
+          type: string
+        description: >-
+          The community whose feed the year is read from (ADR-36). Required —
+          reads are tenant-scoped, there is no global default. Naming no
+          existing tenant is a 404.
+      - name: year
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 2000
+          maximum: 2100
+        description: The UTC calendar year, from 2000 to 2100.
+    responses:
+      "200":
+        description: The year review
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                data:
+                  $ref: '#/YearReview'
+              required: [status, data]
+      "400":
+        description: Bad request (the year is outside 2000–2100)
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "404":
+        description: Player or tenant not found
         content:
           application/json:
             schema:
@@ -646,3 +711,139 @@ PlayerGameCollection:
       items:
         $ref: '#/PlayerCollectionGame'
   required: [total, games]
+
+# ─── Year review (ADR-40) ───────────────────────────────────────────────────
+
+YearReviewGameCount:
+  type: object
+  properties:
+    game_id:
+      $ref: './common.yaml#/Base58ID'
+    matches:
+      type: integer
+  required: [game_id, matches]
+
+YearReviewWinRate:
+  type: object
+  properties:
+    game_id:
+      $ref: './common.yaml#/Base58ID'
+    wins:
+      type: integer
+      description: Matches where the player's score was the top score (a shared top counts for everyone on it).
+    matches:
+      type: integer
+      description: Competitive matches of the game in the year.
+    percent:
+      type: number
+      format: double
+      description: wins / matches in percent, two decimals.
+  required: [game_id, wins, matches, percent]
+
+YearReviewOpponent:
+  type: object
+  properties:
+    player_id:
+      $ref: './common.yaml#/Base58ID'
+    matches:
+      type: integer
+      description: Matches that decided the card — pairwise won or lost, ties count for neither.
+  required: [player_id, matches]
+
+YearReviewRatio:
+  type: object
+  properties:
+    player_matches:
+      type: integer
+    reference_player_id:
+      $ref: './common.yaml#/Base58ID'
+    reference_matches:
+      type: integer
+    percent:
+      type: number
+      format: double
+      description: player_matches / reference_matches in percent, two decimals — above 100 when the player played more.
+  required: [player_matches, reference_player_id, reference_matches, percent]
+
+YearReviewShare:
+  type: object
+  properties:
+    player_matches:
+      type: integer
+    community_matches:
+      type: integer
+      description: The community's participations — the sum over every player of their matches.
+    percent:
+      type: number
+      format: double
+      description: player_matches / community_matches in percent, two decimals.
+  required: [player_matches, community_matches, percent]
+
+YearReview:
+  type: object
+  properties:
+    player_id:
+      $ref: './common.yaml#/Base58ID'
+    player_name:
+      type: string
+    tenant_id:
+      $ref: './common.yaml#/Base58ID'
+    year:
+      type: integer
+    available_years:
+      type: array
+      items:
+        type: integer
+      description: The UTC years the player has feed matches in the tenant, the requested year always included, newest first.
+    total_matches:
+      type: integer
+      description: The player's feed matches of the year, every mode, coop included.
+    most_played_game:
+      allOf:
+        - $ref: '#/YearReviewGameCount'
+      description: Omitted for a year without matches.
+    best_winrate_game:
+      allOf:
+        - $ref: '#/YearReviewWinRate'
+      description: >-
+        The highest win rate among the games played more than 5 times.
+        Omitted when no game qualifies or none was ever won.
+    worst_winrate_game:
+      allOf:
+        - $ref: '#/YearReviewWinRate'
+      description: >-
+        The lowest win rate among the games played more than 5 times.
+        Omitted when no game qualifies or none was ever lost; when it would
+        be the same single game as the best, only one of the two is present.
+    most_beaten_opponent:
+      allOf:
+        - $ref: '#/YearReviewOpponent'
+      description: The player the current player took more points from than from anyone else. Omitted without a single pairwise win.
+    nemesis:
+      allOf:
+        - $ref: '#/YearReviewOpponent'
+      description: The player who took more points from the current player than anyone else. Omitted without a single pairwise loss.
+    terraforming_mars:
+      allOf:
+        - $ref: '#/YearReviewRatio'
+      description: >-
+        The «Марс» ratio: the player's matches of games tagged «Марс» against
+        the reference player's, in percent. Omitted when either played none.
+    euro_share:
+      allOf:
+        - $ref: '#/YearReviewShare'
+      description: The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none.
+    bribes_share:
+      allOf:
+        - $ref: '#/YearReviewShare'
+      description: The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
+    score_67_matches:
+      type: integer
+      description: Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
+    score_42_matches:
+      type: integer
+      description: Matches where the player's score contains "42". Omitted when zero.
+    zero_score_matches:
+      type: integer
+      description: Competitive matches the player finished with a score of exactly 0. Omitted when zero.
+  required: [player_id, player_name, tenant_id, year, available_years, total_matches]

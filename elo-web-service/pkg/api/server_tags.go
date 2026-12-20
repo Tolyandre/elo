@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
+	"github.com/tolyandre/elo-web-service/pkg/elo"
 )
 
 func tagFromDB(t db.Tag) Tag {
@@ -71,6 +73,9 @@ func (s *StrictServer) DeleteTag(ctx context.Context, request DeleteTagRequestOb
 	case err == nil:
 	case domainStatusCode(err) == http.StatusNotFound:
 		return DeleteTag404JSONResponse{Status: StatusFail, Message: "tag not found"}, nil
+	case errors.Is(err, elo.ErrWellKnownTagDeleteForbidden):
+		// The sentinel reads as the user-facing reason: the frontend toasts the message verbatim.
+		return DeleteTag400JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	default:
 		return nil, err
 	}

@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -51,6 +52,10 @@ type Querier interface {
 	ArenaNameExists(ctx context.Context, arg ArenaNameExistsParams) (bool, error)
 	// Returns rating_after and elo_after ordered by date for the player graph.
 	ArenaRatingHistory(ctx context.Context, arg ArenaRatingHistoryParams) ([]ArenaRatingHistoryRow, error)
+	// Invalidates every cached review: a row is served only while its version
+	// equals this counter. Must run inside the transaction of the write that
+	// changes the review's inputs (pkg/elo.bumpYearReviewVersion).
+	BumpYearReviewVersion(ctx context.Context) error
 	// Conditional clear: stale_at must still be the mark the recalculation
 	// started from; a re-mark during the run leaves the arena stale (staleness
 	// cancellation, ADR-24).
@@ -328,6 +333,10 @@ type Querier interface {
 	// JWT "sub" claim is a bare int (pre-migration token) that isn't a valid UUID.
 	GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.Int4) (User, error)
 	GetWinStreakParams(ctx context.Context, marketID id.ID) (MarketWinStreakParam, error)
+	// The cached payload, or no row when there is none for the key or it was
+	// computed against an older counter value.
+	GetYearReviewCache(ctx context.Context, arg GetYearReviewCacheParams) (json.RawMessage, error)
+	GetYearReviewVersion(ctx context.Context) (int64, error)
 	// Recompute places 1..4 per match (RANK over the match's scores) for every
 	// match belonging to the arena: via arena_matches links for the link-only
 	// flavors (camps, tournaments), via the filter for every other kind.
@@ -503,6 +512,9 @@ type Querier interface {
 	// Participants of several tournaments in registration order (the list read).
 	ListParticipantsOfTournaments(ctx context.Context, tournamentIds []id.ID) ([]ListParticipantsOfTournamentsRow, error)
 	ListPlayerUserLinks(ctx context.Context) ([]ListPlayerUserLinksRow, error)
+	// The UTC years the player has feed matches in, newest first — the year
+	// switcher of the review page.
+	ListPlayerYearsInTenant(ctx context.Context, arg ListPlayerYearsInTenantParams) ([]int32, error)
 	ListPlayers(ctx context.Context) ([]Player, error)
 	// Players created by any of the given users, per the audit log (ADR-14 — the
 	// creator lives only in audit_log.actor_user_id), with the creation date.
@@ -577,6 +589,13 @@ type Querier interface {
 	// minus the arena and the include flags; the tenant itself is the feed's
 	// identity.
 	ListTenantFeedEvents(ctx context.Context, arg ListTenantFeedEventsParams) ([]ListTenantFeedEventsRow, error)
+	// Year-in-review (ADR-40): the per-player-per-year statistics input and its
+	// cache. A year is a UTC calendar year; the service passes the window bounds.
+	// One row per participant of every match in the tenant's feed — the openness
+	// rule at the match date, coop included (community life, like the feed, not
+	// just rated matches) — inside [date_from, date_to). The game's tag ids ride
+	// along so the tag-conditioned stats need no second read.
+	ListTenantYearMatchRows(ctx context.Context, arg ListTenantYearMatchRowsParams) ([]ListTenantYearMatchRowsRow, error)
 	// Tenant queries (ADR-36). A tenant is a separate community entity: name,
 	// openness settings, one main arena (arenas.tenant_id), and one or many
 	// clubs (clubs.tenant_id). Tenant membership is derived from club membership
@@ -724,6 +743,11 @@ type Querier interface {
 	// «Синие люди»'s main arena.
 	UpsertArenaSettlementByMatch(ctx context.Context, arg UpsertArenaSettlementByMatchParams) error
 	UpsertMatchScore(ctx context.Context, arg UpsertMatchScoreParams) error
+	// Stores a payload computed at @version. The guard skips the write when the
+	// counter moved on meanwhile (a write that changes the inputs committed
+	// between the read and this statement): the caller still answers with what it
+	// computed, the next reader recomputes. Returns the number of rows written.
+	UpsertYearReviewCache(ctx context.Context, arg UpsertYearReviewCacheParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

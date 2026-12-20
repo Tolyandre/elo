@@ -2475,6 +2475,108 @@ type WinStreakParams struct {
 	WinsRequired   int      `json:"wins_required"`
 }
 
+// YearReview defines model for YearReview.
+type YearReview struct {
+	// AvailableYears The UTC years the player has feed matches in the tenant, the requested year always included, newest first.
+	AvailableYears []int `json:"available_years"`
+
+	// BestWinrateGame The highest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever won.
+	BestWinrateGame *YearReviewWinRate `json:"best_winrate_game,omitempty"`
+
+	// BribesShare The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
+	BribesShare *YearReviewShare `json:"bribes_share,omitempty"`
+
+	// EuroShare The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none.
+	EuroShare *YearReviewShare `json:"euro_share,omitempty"`
+
+	// MostBeatenOpponent The player the current player took more points from than from anyone else. Omitted without a single pairwise win.
+	MostBeatenOpponent *YearReviewOpponent `json:"most_beaten_opponent,omitempty"`
+
+	// MostPlayedGame Omitted for a year without matches.
+	MostPlayedGame *YearReviewGameCount `json:"most_played_game,omitempty"`
+
+	// Nemesis The player who took more points from the current player than anyone else. Omitted without a single pairwise loss.
+	Nemesis *YearReviewOpponent `json:"nemesis,omitempty"`
+
+	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	PlayerId   Base58ID `json:"player_id"`
+	PlayerName string   `json:"player_name"`
+
+	// Score42Matches Matches where the player's score contains "42". Omitted when zero.
+	Score42Matches *int `json:"score_42_matches,omitempty"`
+
+	// Score67Matches Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
+	Score67Matches *int `json:"score_67_matches,omitempty"`
+
+	// TenantId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	TenantId Base58ID `json:"tenant_id"`
+
+	// TerraformingMars The «Марс» ratio: the player's matches of games tagged «Марс» against the reference player's, in percent. Omitted when either played none.
+	TerraformingMars *YearReviewRatio `json:"terraforming_mars,omitempty"`
+
+	// TotalMatches The player's feed matches of the year, every mode, coop included.
+	TotalMatches int `json:"total_matches"`
+
+	// WorstWinrateGame The lowest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever lost; when it would be the same single game as the best, only one of the two is present.
+	WorstWinrateGame *YearReviewWinRate `json:"worst_winrate_game,omitempty"`
+	Year             int                `json:"year"`
+
+	// ZeroScoreMatches Competitive matches the player finished with a score of exactly 0. Omitted when zero.
+	ZeroScoreMatches *int `json:"zero_score_matches,omitempty"`
+}
+
+// YearReviewGameCount defines model for YearReviewGameCount.
+type YearReviewGameCount struct {
+	// GameId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	GameId  Base58ID `json:"game_id"`
+	Matches int      `json:"matches"`
+}
+
+// YearReviewOpponent defines model for YearReviewOpponent.
+type YearReviewOpponent struct {
+	// Matches Matches that decided the card — pairwise won or lost, ties count for neither.
+	Matches int `json:"matches"`
+
+	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	PlayerId Base58ID `json:"player_id"`
+}
+
+// YearReviewRatio defines model for YearReviewRatio.
+type YearReviewRatio struct {
+	// Percent player_matches / reference_matches in percent, two decimals — above 100 when the player played more.
+	Percent          float64 `json:"percent"`
+	PlayerMatches    int     `json:"player_matches"`
+	ReferenceMatches int     `json:"reference_matches"`
+
+	// ReferencePlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	ReferencePlayerId Base58ID `json:"reference_player_id"`
+}
+
+// YearReviewShare defines model for YearReviewShare.
+type YearReviewShare struct {
+	// CommunityMatches The community's participations — the sum over every player of their matches.
+	CommunityMatches int `json:"community_matches"`
+
+	// Percent player_matches / community_matches in percent, two decimals.
+	Percent       float64 `json:"percent"`
+	PlayerMatches int     `json:"player_matches"`
+}
+
+// YearReviewWinRate defines model for YearReviewWinRate.
+type YearReviewWinRate struct {
+	// GameId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	GameId Base58ID `json:"game_id"`
+
+	// Matches Competitive matches of the game in the year.
+	Matches int `json:"matches"`
+
+	// Percent wins / matches in percent, two decimals.
+	Percent float64 `json:"percent"`
+
+	// Wins Matches where the player's score was the top score (a shared top counts for everyone on it).
+	Wins int `json:"wins"`
+}
+
 // AuditAuditArenaCampConfigDetails Name and date window of a camp arena (ADR-27) as before → after pairs. Create fills the 'to' side, update both sides (changed fields only), delete the 'from' side. Untouched fields stay null.
 type AuditAuditArenaCampConfigDetails struct {
 	EndsAt *struct {
@@ -3182,6 +3284,15 @@ type AddPlayerGameJSONBody struct {
 type GetPlayerStatsParams struct {
 	// Tenant Scope the stats to a tenant (ADR-36): the rating history and the Elo-per-game tables are read from the tenant's main arena. Required since ADR-36 phase 5 — reads are tenant-scoped, there is no global default. The per-game match counts ("Частые игры") are tenant-independent either way. Naming no existing tenant is a 404.
 	Tenant string `form:"tenant" json:"tenant"`
+}
+
+// GetPlayerYearReviewParams defines parameters for GetPlayerYearReview.
+type GetPlayerYearReviewParams struct {
+	// Tenant The community whose feed the year is read from (ADR-36). Required — reads are tenant-scoped, there is no global default. Naming no existing tenant is a 404.
+	Tenant string `form:"tenant" json:"tenant"`
+
+	// Year The UTC calendar year, from 2000 to 2100.
+	Year int `form:"year" json:"year"`
 }
 
 // DeleteSettingsJSONBody defines parameters for DeleteSettings.
@@ -4664,6 +4775,9 @@ type ServerInterface interface {
 	// GetPlayerStats Get player rating history and game statistics
 	// (GET /players/{id}/stats)
 	GetPlayerStats(c *gin.Context, id string, params GetPlayerStatsParams)
+	// GetPlayerYearReview Get the player's year-in-review statistics
+	// (GET /players/{id}/year-review)
+	GetPlayerYearReview(c *gin.Context, id string, params GetPlayerYearReviewParams)
 	// DeleteSettings Delete future Elo settings
 	// (DELETE /settings)
 	DeleteSettings(c *gin.Context)
@@ -6259,6 +6373,50 @@ func (siw *ServerInterfaceWrapper) GetPlayerStats(c *gin.Context) {
 	siw.Handler.GetPlayerStats(c, id, params)
 }
 
+// GetPlayerYearReview operation middleware
+func (siw *ServerInterfaceWrapper) GetPlayerYearReview(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", c.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter id: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPlayerYearReviewParams
+
+	// ------------- Required query parameter "tenant" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "tenant", c.Request.URL.Query(), &params.Tenant, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter tenant: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Required query parameter "year" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "year", c.Request.URL.Query(), &params.Year, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter year: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetPlayerYearReview(c, id, params)
+}
+
 // DeleteSettings operation middleware
 func (siw *ServerInterfaceWrapper) DeleteSettings(c *gin.Context) {
 
@@ -7380,6 +7538,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/players/:id/collection", wrapper.AddPlayerGame)
 	router.DELETE(options.BaseURL+"/players/:id/collection/:gameId", wrapper.RemovePlayerGame)
 	router.GET(options.BaseURL+"/players/:id/stats", wrapper.GetPlayerStats)
+	router.GET(options.BaseURL+"/players/:id/year-review", wrapper.GetPlayerYearReview)
 	router.DELETE(options.BaseURL+"/settings", wrapper.DeleteSettings)
 	router.GET(options.BaseURL+"/settings", wrapper.GetSettings)
 	router.POST(options.BaseURL+"/settings", wrapper.CreateSettings)
@@ -10697,6 +10856,60 @@ func (response GetPlayerStats404JSONResponse) VisitGetPlayerStatsResponse(w http
 	return err
 }
 
+type GetPlayerYearReviewRequestObject struct {
+	Id     string `json:"id"`
+	Params GetPlayerYearReviewParams
+}
+
+type GetPlayerYearReviewResponseObject interface {
+	VisitGetPlayerYearReviewResponse(w http.ResponseWriter) error
+}
+
+type GetPlayerYearReview200JSONResponse struct {
+	Data   YearReview `json:"data"`
+	Status string     `json:"status"`
+}
+
+func (response GetPlayerYearReview200JSONResponse) VisitGetPlayerYearReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlayerYearReview400JSONResponse ApiError
+
+func (response GetPlayerYearReview400JSONResponse) VisitGetPlayerYearReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlayerYearReview404JSONResponse ApiError
+
+func (response GetPlayerYearReview404JSONResponse) VisitGetPlayerYearReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSettingsRequestObject struct {
 	Body *DeleteSettingsJSONRequestBody
 }
@@ -13604,6 +13817,9 @@ type StrictServerInterface interface {
 	// GetPlayerStats Get player rating history and game statistics
 	// (GET /players/{id}/stats)
 	GetPlayerStats(ctx context.Context, request GetPlayerStatsRequestObject) (GetPlayerStatsResponseObject, error)
+	// GetPlayerYearReview Get the player's year-in-review statistics
+	// (GET /players/{id}/year-review)
+	GetPlayerYearReview(ctx context.Context, request GetPlayerYearReviewRequestObject) (GetPlayerYearReviewResponseObject, error)
 	// DeleteSettings Delete future Elo settings
 	// (DELETE /settings)
 	DeleteSettings(ctx context.Context, request DeleteSettingsRequestObject) (DeleteSettingsResponseObject, error)
@@ -15272,6 +15488,33 @@ func (sh *strictHandler) GetPlayerStats(ctx *gin.Context, id string, params GetP
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(GetPlayerStatsResponseObject); ok {
 		if err := validResponse.VisitGetPlayerStatsResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlayerYearReview operation middleware
+func (sh *strictHandler) GetPlayerYearReview(ctx *gin.Context, id string, params GetPlayerYearReviewParams) {
+	var request GetPlayerYearReviewRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPlayerYearReview(ctx, request.(GetPlayerYearReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlayerYearReview")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetPlayerYearReviewResponseObject); ok {
+		if err := validResponse.VisitGetPlayerYearReviewResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

@@ -489,6 +489,12 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 			}
 		}
 
+		// The year review counts every match mode (ADR-40), coop included, so
+		// its cache is invalidated outside the competitive-only drain above.
+		if err := bumpYearReviewVersion(ctx, q); err != nil {
+			return db.Match{}, err
+		}
+
 		return createdMatch, nil
 	})
 }
@@ -714,6 +720,9 @@ func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID 
 		// recalcStartDate (ADR-36 phase 7); every other affected arena replays.
 		if err := s.Arenas.MarkAndDrainAfterMatchWrite(ctx, q, union, recalcStartDate, BlueMenArenaID); err != nil {
 			return db.Match{}, fmt.Errorf("update arenas after match write: %w", err)
+		}
+		if err := bumpYearReviewVersion(ctx, q); err != nil {
+			return db.Match{}, err
 		}
 
 		// Record the edit in the audit log. An edit that changed nothing produces

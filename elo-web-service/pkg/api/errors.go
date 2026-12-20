@@ -67,6 +67,10 @@ func domainStatusCode(err error) int {
 		errors.Is(err, elo.ErrTenantSettingsInvalid),
 		errors.Is(err, elo.ErrTenantClubsInvalid),
 		errors.Is(err, elo.ErrClubInTenantDeleteForbidden),
+		// Year review (ADR-40): the well-known rows its stats are keyed on.
+		errors.Is(err, elo.ErrWellKnownTagDeleteForbidden),
+		errors.Is(err, elo.ErrWellKnownPlayerDeleteForbidden),
+		errors.Is(err, elo.ErrYearReviewYearInvalid),
 		errors.Is(err, elo.ErrMatchOutsideTenant),
 		errors.Is(err, elo.ErrMatchMembersOnly),
 		errors.Is(err, elo.ErrTableOutsideTenant),

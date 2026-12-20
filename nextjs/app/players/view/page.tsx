@@ -2,9 +2,11 @@
 
 import { Suspense, useMemo } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Dices } from 'lucide-react'
+import Link from 'next/link'
+import { Dices, Sparkles } from 'lucide-react'
 import { toBase58ID, type Base58ID } from '@/lib/id'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { RatingChart } from '@/components/rating-chart'
@@ -144,7 +146,7 @@ function LoadingSkeleton() {
     )
 }
 
-function PlayerProfileContent({ playerId, stats, tenantName }: { playerId: Base58ID; stats: PlayerStats; tenantName?: string }) {
+function PlayerProfileContent({ playerId, stats, tenantId, tenantName }: { playerId: Base58ID; stats: PlayerStats; tenantId: Base58ID | null; tenantName?: string }) {
     const history = stats.rating_history
     const current = history.length > 0 ? history[history.length - 1] : null
     const extremes = useMemo(() => findExtremes(history), [history])
@@ -160,7 +162,17 @@ function PlayerProfileContent({ playerId, stats, tenantName }: { playerId: Base5
     return (
         <PageContainer width="wide">
             <BackButton href="/" />
-            <PageHeader title={displayName} />
+            {/* The «Итоги года» deck (ADR-40) is tenant-scoped like the rest of the page; without a community the chooser shows instead of this view. */}
+            <PageHeader
+                title={displayName}
+                action={tenantId ? (
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={`/players/review?id=${playerId}&tenant=${tenantId}`}>
+                            <Sparkles /> Итоги года
+                        </Link>
+                    </Button>
+                ) : undefined}
+            />
             {renameOp && <PendingChangesCard op={renameOp} />}
 
             <Card>
@@ -243,7 +255,7 @@ function PlayerStatsView({ id, tenantId, tenantName }: { id: Base58ID; tenantId:
     if (error) return <div className="p-6"><ErrorAlert message={error} /></div>
     if (!stats) return <div className="p-6"><ErrorAlert message="Данные игрока не найдены" /></div>
 
-    return <PlayerProfileContent playerId={id} stats={stats} tenantName={tenantName} />
+    return <PlayerProfileContent playerId={id} stats={stats} tenantId={tenantId} tenantName={tenantName} />
 }
 
 export default function PlayerPage() {

@@ -62,6 +62,10 @@ type IPlayerService interface {
 	// audit event naming the game (ADR-14).
 	AddPlayerGame(ctx context.Context, playerID, gameID, actor id.ID) error
 	RemovePlayerGame(ctx context.Context, playerID, gameID, actor id.ID) error
+	// YearReview is the cached year-in-review read (ADR-40): the player's
+	// stats for a UTC calendar year in the tenant's feed, plus the years the
+	// page's switcher offers. The tenant and the player are taken to exist.
+	YearReview(ctx context.Context, tenantID, playerID id.ID, year int) (YearReview, error)
 }
 
 type PlayerService struct {
@@ -303,6 +307,11 @@ func (s *PlayerService) UpdatePlayer(ctx context.Context, playerID id.ID, name s
 }
 
 func (s *PlayerService) DeletePlayer(ctx context.Context, playerID id.ID, actor id.ID) (db.Player, error) {
+	// A well-known player is not deletable (ADR-40): the year review's
+	// Terraforming Mars ratio is taken against this one.
+	if IsProtectedPlayer(playerID) {
+		return db.Player{}, ErrWellKnownPlayerDeleteForbidden
+	}
 	// DeletePlayer returns the deleted row, so the audit event captures the
 	// name without a pre-read.
 	var deleted db.Player

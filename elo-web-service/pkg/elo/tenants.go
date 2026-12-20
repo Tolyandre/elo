@@ -570,6 +570,12 @@ func (s *TenantService) markMainArenaForRecalc(ctx context.Context, q *db.Querie
 	if err := q.MarkArenasStaleFull(ctx, []id.ID{row.ID}); err != nil {
 		return false, fmt.Errorf("mark main arena stale: %w", err)
 	}
+	// The same change rewrites the feed's membership retroactively (openness
+	// and composition decide which past matches a tenant's feed holds), so the
+	// year review cache goes with it (ADR-40).
+	if err := bumpYearReviewVersion(ctx, q); err != nil {
+		return false, err
+	}
 	return true, nil
 }
 

@@ -76,6 +76,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/players/{id}/year-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the player's year-in-review statistics
+         * @description The «Итоги года» cards (ADR-40): the player's statistics for one UTC calendar year over the tenant's feed — every match the community's openness rule admits at the match date, coop included. Computed on request and cached in the database; every write that can change the inputs (a match create or edit, a game's tag set, the tenant's openness or club composition) invalidates the cache. Degenerate stats — absent or zero — are omitted, so the client renders only the cards that have something to say. The payload carries ids and counts only: the client resolves names and box art from the catalogs, so a rename never stales the cache.
+         */
+        get: operations["GetPlayerYearReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/players/{id}/collection": {
         parameters: {
             query?: never;
@@ -1397,6 +1417,79 @@ export interface components {
             top_games_by_matches: components["schemas"]["GameMatchStat"][];
             top_games_by_elo_earned: components["schemas"]["GameEloStat"][];
             worst_games_by_elo_earned: components["schemas"]["GameEloStat"][];
+        };
+        YearReview: {
+            player_id: components["schemas"]["Base58ID"];
+            player_name: string;
+            tenant_id: components["schemas"]["Base58ID"];
+            year: number;
+            /** @description The UTC years the player has feed matches in the tenant, the requested year always included, newest first. */
+            available_years: number[];
+            /** @description The player's feed matches of the year, every mode, coop included. */
+            total_matches: number;
+            /** @description Omitted for a year without matches. */
+            most_played_game?: components["schemas"]["YearReviewGameCount"];
+            /** @description The highest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever won. */
+            best_winrate_game?: components["schemas"]["YearReviewWinRate"];
+            /** @description The lowest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever lost; when it would be the same single game as the best, only one of the two is present. */
+            worst_winrate_game?: components["schemas"]["YearReviewWinRate"];
+            /** @description The player the current player took more points from than from anyone else. Omitted without a single pairwise win. */
+            most_beaten_opponent?: components["schemas"]["YearReviewOpponent"];
+            /** @description The player who took more points from the current player than anyone else. Omitted without a single pairwise loss. */
+            nemesis?: components["schemas"]["YearReviewOpponent"];
+            /** @description The «Марс» ratio: the player's matches of games tagged «Марс» against the reference player's, in percent. Omitted when either played none. */
+            terraforming_mars?: components["schemas"]["YearReviewRatio"];
+            /** @description The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none. */
+            euro_share?: components["schemas"]["YearReviewShare"];
+            /** @description The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none. */
+            bribes_share?: components["schemas"]["YearReviewShare"];
+            /** @description Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero. */
+            score_67_matches?: number;
+            /** @description Matches where the player's score contains "42". Omitted when zero. */
+            score_42_matches?: number;
+            /** @description Competitive matches the player finished with a score of exactly 0. Omitted when zero. */
+            zero_score_matches?: number;
+        };
+        YearReviewGameCount: {
+            game_id: components["schemas"]["Base58ID"];
+            matches: number;
+        };
+        YearReviewWinRate: {
+            game_id: components["schemas"]["Base58ID"];
+            /** @description Matches where the player's score was the top score (a shared top counts for everyone on it). */
+            wins: number;
+            /** @description Competitive matches of the game in the year. */
+            matches: number;
+            /**
+             * Format: double
+             * @description wins / matches in percent, two decimals.
+             */
+            percent: number;
+        };
+        YearReviewOpponent: {
+            player_id: components["schemas"]["Base58ID"];
+            /** @description Matches that decided the card — pairwise won or lost, ties count for neither. */
+            matches: number;
+        };
+        YearReviewRatio: {
+            player_matches: number;
+            reference_player_id: components["schemas"]["Base58ID"];
+            reference_matches: number;
+            /**
+             * Format: double
+             * @description player_matches / reference_matches in percent, two decimals — above 100 when the player played more.
+             */
+            percent: number;
+        };
+        YearReviewShare: {
+            player_matches: number;
+            /** @description The community's participations — the sum over every player of their matches. */
+            community_matches: number;
+            /**
+             * Format: double
+             * @description player_matches / community_matches in percent, two decimals.
+             */
+            percent: number;
         };
         PlayerCollectionGame: {
             id: components["schemas"]["Base58ID"];
@@ -2819,6 +2912,54 @@ export interface operations {
             };
         };
     };
+    GetPlayerYearReview: {
+        parameters: {
+            query: {
+                /** @description The community whose feed the year is read from (ADR-36). Required — reads are tenant-scoped, there is no global default. Naming no existing tenant is a 404. */
+                tenant: string;
+                /** @description The UTC calendar year, from 2000 to 2100. */
+                year: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The year review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                        data: components["schemas"]["YearReview"];
+                    };
+                };
+            };
+            /** @description Bad request (the year is outside 2000–2100) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Player or tenant not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     GetPlayerGameCollection: {
         parameters: {
             query?: never;
@@ -3002,7 +3143,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiSuccessMessage"];
                 };
             };
-            /** @description Bad request (e.g. player has matches) */
+            /** @description Bad request (player has matches, or is a well-known player the year review is keyed on, ADR-40) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4162,7 +4303,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiSuccessMessage"];
                 };
             };
-            /** @description Bad request */
+            /** @description Bad request (a well-known tag the year review is keyed on, ADR-40) */
             400: {
                 headers: {
                     [name: string]: unknown;
