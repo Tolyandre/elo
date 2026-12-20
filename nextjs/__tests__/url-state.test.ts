@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 
 // Enable React's act() environment so hook updates don't warn.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { act } from "react";
+import { act, createElement, useInsertionEffect } from "react";
+import { createRoot } from "react-dom/client";
 import { useUrlQuery, setUrlQuery } from "@/lib/url-state";
 import { renderHook } from "./render-hook";
 
@@ -61,20 +62,61 @@ describe("useUrlQuery", () => {
         window.history.pushState(null, "", "/elo/arenas/view?id=X&tab=players");
     });
 
-    it("reads the current query and re-renders on setUrlQuery", () => {
+    it("reads the current query and re-renders on setUrlQuery", async () => {
         const { current, unmount } = renderHook(() => useUrlQuery());
         expect(current.value.get("tab")).toBe("players");
-        act(() => {
+        await act(async () => {
             setUrlQuery((params) => params.set("tab", "medals"));
+            await Promise.resolve();
         });
         expect(current.value.get("tab")).toBe("medals");
         unmount();
     });
 
+    it.each(["pushState", "replaceState"] as const)("re-renders on native history.%s writes", async (method) => {
+        const { current, unmount } = renderHook(() => useUrlQuery());
+        expect(current.value.get("tab")).toBe("players");
+
+        await act(async () => {
+            window.history[method](null, "", "/elo/arenas/view?id=X&tab=medals");
+            await Promise.resolve();
+        });
+
+        expect(current.value.get("tab")).toBe("medals");
+        unmount();
+    });
+
+    it("defers updates when Next writes history from an insertion effect", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+        let observedTab: string | null = null;
+
+        function Probe() {
+            observedTab = useUrlQuery().get("tab");
+            useInsertionEffect(() => {
+                window.history.pushState(null, "", "/elo/arenas/view?id=X&tab=medals");
+            }, []);
+            return null;
+        }
+
+        const container = document.createElement("div");
+        const root = createRoot(container);
+        await act(async () => {
+            root.render(createElement(Probe));
+            await Promise.resolve();
+        });
+
+        expect(observedTab).toBe("medals");
+        expect(consoleError.mock.calls.flat().join(" ")).not.toContain("useInsertionEffect must not schedule updates");
+
+        act(() => root.unmount());
+        consoleError.mockRestore();
+    });
+
     it("re-renders on Back/Forward (popstate)", async () => {
         const { current, unmount } = renderHook(() => useUrlQuery());
-        act(() => {
+        await act(async () => {
             setUrlQuery((params) => params.set("tab", "matches"), "push");
+            await Promise.resolve();
         });
         expect(current.value.get("tab")).toBe("matches");
         await act(async () => {

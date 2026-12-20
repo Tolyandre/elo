@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 import { act } from "react";
 import type { Base58ID } from "@/lib/id";
 import { useTableSession, TABLE_SESSION_KEY } from "@/hooks/useTableSession";
 import { useTableDeepLink } from "@/hooks/useTableDeepLink";
-import { renderHook } from "./render-hook";
+import { renderHook as renderHookBase } from "./render-hook";
 import { getTablePromise, joinTablePromise, type SkullKingGameState, type TableSummary } from "@/app/api";
 import { toast } from "sonner";
 import { pid, makeTable as makeBaseTable } from "./test-utils";
@@ -62,6 +62,18 @@ function useHarness(me: { isAuthenticated: boolean; id?: string; playerId?: Base
     });
     return s;
 }
+
+const mountedHooks: { unmount: () => void }[] = [];
+
+function renderHook<T>(hookFn: () => T) {
+    const hook = renderHookBase(hookFn);
+    mountedHooks.push(hook);
+    return hook;
+}
+
+afterEach(() => {
+    while (mountedHooks.length > 0) mountedHooks.pop()!.unmount();
+});
 
 function setParams(entries: Record<string, string>) {
     const query = new URLSearchParams(entries).toString();
@@ -137,6 +149,26 @@ describe("useTableDeepLink", () => {
         const h = renderHook(() => useHarness(ME));
         await flush();
 
+        expect(h.current.value.session).toEqual({ tableId: pid("t9"), isHost: false, myPlayerIndex: 0 });
+    });
+
+    it("one native history navigation switches an already mounted page to another table", async () => {
+        setParams({ id: "tOld" });
+        localStorage.setItem(TABLE_SESSION_KEY, JSON.stringify({ tableId: pid("tOld"), isHost: true, myPlayerIndex: null }));
+        vi.mocked(getTablePromise).mockResolvedValue(makeTable());
+        vi.mocked(joinTablePromise).mockResolvedValue(makeTable({ connected_player_ids: [pid("p1")] }));
+
+        const h = renderHook(() => useHarness(ME));
+        await flush();
+        expect(h.current.value.session?.tableId).toBe(pid("tOld"));
+
+        await act(async () => {
+            window.history.pushState(null, "", "/matches/table?id=t9");
+            await Promise.resolve();
+        });
+        await flush();
+
+        expect(joinTablePromise).toHaveBeenCalledWith(pid("t9"));
         expect(h.current.value.session).toEqual({ tableId: pid("t9"), isHost: false, myPlayerIndex: 0 });
     });
 

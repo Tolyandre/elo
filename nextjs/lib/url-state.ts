@@ -17,6 +17,20 @@ import { useMemo, useSyncExternalStore } from "react";
 
 const URL_QUERY_CHANGE = "elo:url-query-change";
 
+// Next's Link and router navigate through the History API. Native history
+// writes emit no event, so forward them to the same store as setUrlQuery.
+// Next may write history from an insertion effect, where scheduling a React
+// update synchronously is forbidden; notify after the current commit instead.
+if (typeof window !== "undefined") {
+    for (const method of ["pushState", "replaceState"] as const) {
+        const original = window.history[method];
+        window.history[method] = function (this: History, ...args: Parameters<History[typeof method]>) {
+            original.apply(this, args);
+            queueMicrotask(() => window.dispatchEvent(new Event(URL_QUERY_CHANGE)));
+        };
+    }
+}
+
 function subscribe(onStoreChange: () => void) {
     window.addEventListener("popstate", onStoreChange);
     window.addEventListener(URL_QUERY_CHANGE, onStoreChange);
@@ -38,8 +52,9 @@ function getServerSnapshot(): string {
 }
 
 /**
- * The current query string as URLSearchParams, live across Back/Forward and
- * programmatic writes. Treat it as read-only; change the URL via setUrlQuery.
+ * The current query string as URLSearchParams, live across Back/Forward,
+ * Next.js navigation and programmatic writes. Treat it as read-only; change
+ * the URL via setUrlQuery.
  */
 export function useUrlQuery(): URLSearchParams {
     const search = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
@@ -70,5 +85,4 @@ export function setUrlQuery(
     } else {
         window.history.replaceState(null, "", url);
     }
-    window.dispatchEvent(new Event(URL_QUERY_CHANGE));
 }
