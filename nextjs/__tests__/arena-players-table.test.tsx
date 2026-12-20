@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
 // The component imports @/app/api at runtime (parseArenaSettings); client.ts
 // throws at import when the base URL is missing, so it must exist first —
@@ -54,6 +54,8 @@ function player(id: string, name: string): ArenaPlayer {
     };
 }
 
+const mountedViews: { container: HTMLDivElement; root: ReturnType<typeof createRoot> }[] = [];
+
 function render(players: ArenaPlayer[]) {
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -61,8 +63,18 @@ function render(players: ArenaPlayer[]) {
     act(() => {
         root.render(<ArenaPlayersTable players={players} />);
     });
-    return { container, root };
+    const view = { container, root };
+    mountedViews.push(view);
+    return view;
 }
+
+afterEach(() => {
+    while (mountedViews.length > 0) {
+        const { container, root } = mountedViews.pop()!;
+        act(() => root.unmount());
+        container.remove();
+    }
+});
 
 describe("ArenaPlayersTable", () => {
     it("highlights the current user's player row", () => {
