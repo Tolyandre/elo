@@ -7,6 +7,7 @@ import { PageHeader } from "@/app/pageHeaderContext";
 import { usePlayers } from "@/app/players/PlayersContext";
 import { LoginLink } from "@/components/login-link";
 import { useMe } from "@/app/meContext";
+import { useTenantScope } from "@/app/tenantScopeContext";
 import { useOffline } from "@/app/offline/OfflineContext";
 import { PendingEntityList } from "@/components/pending-entity-list";
 import { ClubIcons } from "@/components/player-name";
@@ -37,6 +38,7 @@ type RenameTarget = { id: Base58ID; name: string };
 export default function PlayersAdminPage() {
     const { players: playersFromContext, playerDisplayName } = usePlayers();
     const { isAuthenticated, canEdit, loading: meLoading } = useMe();
+    const { playerHref } = useTenantScope();
     const { pendingPlayers, offline, updatePendingPlayer, deletePendingPlayer, queuePlayerUpdate, queuePlayerDelete, syncNow } = useOffline();
     const [nameQuery, setNameQuery] = useState<string>("");
     const [renameTarget, setRenameTarget] = useState<RenameTarget | null>(null);
@@ -172,7 +174,7 @@ export default function PlayersAdminPage() {
                                         <div>
                                             <span className="inline-flex items-center gap-1">
                                                 <ClubIcons playerId={player.id} />
-                                                <Link className="underline font-medium" href={`/matches?player=${player.id}`}>{playerDisplayName(player)}</Link>
+                                                <Link className="underline font-medium" href={playerHref(player.id)}>{playerDisplayName(player)}</Link>
                                             </span>
                                             <div className="text-sm text-muted-foreground flex items-center gap-1">
                                                 Рейтинг: {player.rank ? Math.round(player.rank.now.rating) : "—"}
@@ -224,7 +226,7 @@ export default function PlayersAdminPage() {
                                             <td className="px-4 py-2">
                                                 <span className="inline-flex items-center gap-1">
                                                     <ClubIcons playerId={player.id} />
-                                                    <Link className="underline" href={`/matches?player=${player.id}`}>{playerDisplayName(player)}</Link>
+                                                    <Link className="underline" href={playerHref(player.id)}>{playerDisplayName(player)}</Link>
                                                 </span>
                                             </td>
                                             <td className="px-4 py-2 text-sm text-muted-foreground">
