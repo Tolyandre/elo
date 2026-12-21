@@ -41,9 +41,9 @@ type reviewOpponentJSON struct {
 }
 
 type reviewShareJSON struct {
-	PlayerMatches    int     `json:"player_matches"`
-	CommunityMatches int     `json:"community_matches"`
-	Percent          float64 `json:"percent"`
+	PlayerGames    int     `json:"player_games"`
+	CommunityGames int     `json:"community_games"`
+	Percent        float64 `json:"percent"`
 }
 
 type yearReviewJSON struct {
@@ -66,10 +66,11 @@ type yearReviewJSON struct {
 			Percent           float64 `json:"percent"`
 		} `json:"terraforming_mars"`
 		EuroShare        *reviewShareJSON `json:"euro_share"`
-		BribesShare      *reviewShareJSON `json:"bribes_share"`
+		TricksShare      *reviewShareJSON `json:"tricks_share"`
 		Score67Matches   *int             `json:"score_67_matches"`
 		Score42Matches   *int             `json:"score_42_matches"`
 		ZeroScoreMatches *int             `json:"zero_score_matches"`
+		StPatrickScore20 *int             `json:"st_patrick_score_20_matches"`
 	} `json:"data"`
 }
 
@@ -129,6 +130,9 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	me := createTestPlayer(t, pool, "Игрок года")
 	alice := createTestPlayer(t, pool, "Алиса")
 	bob := createTestPlayer(t, pool, "Боб")
+	// A fourth member: the opponent of the tag-share and hunt matches, kept
+	// clear of the tallies the opponent cards are decided on.
+	cara := createTestPlayer(t, pool, "Кара")
 	guest := createBareTestPlayer(t, pool, "Гость")
 	// The reference player, under its well-known id (a live-database row, not
 	// a seeded one).
@@ -143,13 +147,21 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	gameA := createTestGame(t, pool, "Игра А")
 	gameB := createTestGame(t, pool, "Игра Б")
 	gameEuro := createTestGame(t, pool, "Евро")
+	gameEuro2 := createTestGame(t, pool, "Евро-2")
+	gameTricks := createTestGame(t, pool, "Взятки")
 	gameMars := createTestGame(t, pool, "Покорение Марса")
 	gameCoop := createTestGame(t, pool, "Кооп")
+	// «Охота на змей» under its well-known id (a live-database row, like the
+	// reference player).
+	gameSnakes := elo.YearReviewStPatrickGameID
+	if _, err := q.AddGame(ctx, db.AddGameParams{ID: gameSnakes, NameEn: pgText("Охота на змей"), GameMode: elo.GameModeCompetitive}); err != nil {
+		t.Fatalf("create the hunt game: %v", err)
+	}
 	if _, err := pool.Exec(ctx, `UPDATE games SET game_mode = 'coop' WHERE id = $1`, gameCoop); err != nil {
 		t.Fatalf("make the coop game: %v", err)
 	}
 	tags := newTagService(pool)
-	for game, tag := range map[idpkg.ID]idpkg.ID{gameEuro: elo.TagEuro, gameMars: elo.TagMars} {
+	for game, tag := range map[idpkg.ID]idpkg.ID{gameEuro: elo.TagEuro, gameEuro2: elo.TagEuro, gameMars: elo.TagMars, gameTricks: elo.TagTricks} {
 		if err := tags.AddGameTag(ctx, game, tag); err != nil {
 			t.Fatalf("tag game %s: %v", game, err)
 		}
@@ -185,6 +197,17 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	add(gameMars, map[idpkg.ID]float64{me: 55, misha.ID: 60}, reviewAt(time.August, 4, 10))
 	add(gameMars, map[idpkg.ID]float64{me: 70, misha.ID: 40}, reviewAt(time.August, 5, 10))
 	add(gameMars, map[idpkg.ID]float64{misha.ID: 65, alice: 30}, reviewAt(time.August, 6, 10))
+	// Another euro title without me: the share counts titles, so it widens
+	// the denominator only.
+	add(gameEuro2, map[idpkg.ID]float64{alice: 5, bob: 3}, reviewAt(time.August, 7, 10))
+	// Two matches of one trick-taking game with Кара: one title in the
+	// share, two in the total.
+	add(gameTricks, map[idpkg.ID]float64{me: 30, cara: 10}, reviewAt(time.August, 8, 10))
+	add(gameTricks, map[idpkg.ID]float64{me: 9, cara: 3}, reviewAt(time.August, 9, 10))
+	// «Охота на змей» x2 with Кара: at exactly 20 the first is a hunt, at 21
+	// the second is not.
+	add(gameSnakes, map[idpkg.ID]float64{me: 20, cara: 10}, reviewAt(time.August, 10, 10))
+	add(gameSnakes, map[idpkg.ID]float64{me: 21, cara: 11}, reviewAt(time.August, 11, 10))
 	// A coop match: in the total, never in the score stats.
 	if _, err := svc.AddMatch(ctx, blueMenTenantID, gameCoop, nil, reviewAt(time.September, 1, 10), elo.AddMatchOpts{
 		ID:        newID(t),
@@ -217,8 +240,8 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	if fmt.Sprint(d.AvailableYears) != "[2025 2024]" {
 		t.Errorf("available_years = %v, want [2025 2024]", d.AvailableYears)
 	}
-	if d.TotalMatches != 20 {
-		t.Errorf("total_matches = %d, want 20", d.TotalMatches)
+	if d.TotalMatches != 24 {
+		t.Errorf("total_matches = %d, want 24", d.TotalMatches)
 	}
 	if d.MostPlayedGame == nil || *d.MostPlayedGame != (reviewGameCountJSON{GameID: wire(gameA), Matches: 8}) {
 		t.Errorf("most_played_game = %+v, want game A x8", d.MostPlayedGame)
@@ -239,13 +262,13 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 		d.TerraformingMars.Percent != 75 || d.TerraformingMars.ReferencePlayerID != wire(misha.ID) {
 		t.Errorf("terraforming_mars = %+v, want 3 of the reference player's 4 = 75%%", d.TerraformingMars)
 	}
-	if want := (reviewShareJSON{PlayerMatches: 2, CommunityMatches: 4, Percent: 50}); d.EuroShare == nil || *d.EuroShare != want {
-		t.Errorf("euro_share = %+v, want %+v", d.EuroShare, want)
+	if want := (reviewShareJSON{PlayerGames: 1, CommunityGames: 2, Percent: 50}); d.EuroShare == nil || *d.EuroShare != want {
+		t.Errorf("euro_share = %+v, want one euro title of the community's two", d.EuroShare)
 	}
-	if d.BribesShare != nil {
-		t.Errorf("bribes_share = %+v, want absent", d.BribesShare)
+	if want := (reviewShareJSON{PlayerGames: 1, CommunityGames: 1, Percent: 100}); d.TricksShare == nil || *d.TricksShare != want {
+		t.Errorf("tricks_share = %+v, want %+v: two matches, one title", d.TricksShare, want)
 	}
-	for name, got := range map[string]*int{"score_67": d.Score67Matches, "score_42": d.Score42Matches, "zero_score": d.ZeroScoreMatches} {
+	for name, got := range map[string]*int{"score_67": d.Score67Matches, "score_42": d.Score42Matches, "zero_score": d.ZeroScoreMatches, "st_patrick_score_20": d.StPatrickScore20} {
 		if got == nil || *got != 1 {
 			t.Errorf("%s_matches = %v, want 1", name, got)
 		}
@@ -280,9 +303,9 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	if got := yearReviewVersion(t, pool); got != version+1 {
 		t.Fatalf("version after AddMatch = %d, want %d", got, version+1)
 	}
-	if _, fresh := getYearReview(t, router, me, query); fresh.Data.TotalMatches != 21 ||
+	if _, fresh := getYearReview(t, router, me, query); fresh.Data.TotalMatches != 25 ||
 		fresh.Data.WorstWinRateGame == nil || *fresh.Data.WorstWinRateGame != (reviewWinRateJSON{GameID: wire(gameB), Wins: 2, Matches: 7, Percent: 28.57}) {
-		t.Fatalf("review after AddMatch = total %d, worst %+v; want 21 and game B 2 of 7", fresh.Data.TotalMatches, fresh.Data.WorstWinRateGame)
+		t.Fatalf("review after AddMatch = total %d, worst %+v; want 25 and game B 2 of 7", fresh.Data.TotalMatches, fresh.Data.WorstWinRateGame)
 	}
 	version++
 
@@ -294,9 +317,9 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	if got := yearReviewVersion(t, pool); got != version+1 {
 		t.Fatalf("version after UpdateMatch = %d, want %d", got, version+1)
 	}
-	if _, moved := getYearReview(t, router, me, query); moved.Data.TotalMatches != 20 ||
+	if _, moved := getYearReview(t, router, me, query); moved.Data.TotalMatches != 24 ||
 		moved.Data.BestWinRateGame == nil || moved.Data.BestWinRateGame.Matches != 7 || moved.Data.BestWinRateGame.Percent != 71.43 {
-		t.Fatalf("2024 after the edit = total %d, best %+v; want 20 and game A 5 of 7", moved.Data.TotalMatches, moved.Data.BestWinRateGame)
+		t.Fatalf("2024 after the edit = total %d, best %+v; want 24 and game A 5 of 7", moved.Data.TotalMatches, moved.Data.BestWinRateGame)
 	}
 	if _, next := getYearReview(t, router, me, "?tenant="+blueMenTenantUUID+"&year=2025"); next.Data.TotalMatches != 2 {
 		t.Fatalf("2025 after the edit = total %d, want 2", next.Data.TotalMatches)
@@ -323,8 +346,8 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	if got := yearReviewVersion(t, pool); got != version+1 {
 		t.Fatalf("version after the openness change = %d, want %d", got, version+1)
 	}
-	if _, closed := getYearReview(t, router, me, query); closed.Data.TotalMatches != 19 {
-		t.Fatalf("total_matches under members_only = %d, want 19", closed.Data.TotalMatches)
+	if _, closed := getYearReview(t, router, me, query); closed.Data.TotalMatches != 23 {
+		t.Fatalf("total_matches under members_only = %d, want 23", closed.Data.TotalMatches)
 	}
 
 	// Bad requests and unknown rows.
@@ -363,7 +386,7 @@ func TestWellKnownRows_DeleteProtection(t *testing.T) {
 		t.Fatalf("the migration did not seed the «Марс» tag: %v", err)
 	}
 
-	for _, tag := range []idpkg.ID{elo.TagMars, elo.TagEuro, elo.TagBribes} {
+	for _, tag := range []idpkg.ID{elo.TagMars, elo.TagEuro, elo.TagTricks} {
 		w := doJSON(t, router, http.MethodDelete, "/tags/"+tag.String(), token, "")
 		if w.Code != http.StatusBadRequest {
 			t.Errorf("DELETE tag %s: status = %d, want 400 (%s)", tag, w.Code, w.Body.String())

@@ -21,6 +21,8 @@ const GOLD_DARK = "#d99a14";
 const CREAM = "#fff4d6";
 const MARS = "#e5533d";
 const MARS_DARK = "#c43d2b";
+const GREEN = "#4cc26e";
+const GREEN_DARK = "#2e8f4a";
 
 type Point = [number, number];
 
@@ -291,8 +293,8 @@ export function EuroArt({ className }: ArtProps) {
     );
 }
 
-/** «Взяточник»: an envelope and a stack of coins. */
-export function BribesArt({ className }: ArtProps) {
+/** «Взяточник»: an envelope and a stack of coins — the bribe is the pun, «взятки» being the tricks of the genre. */
+export function TricksArt({ className }: ArtProps) {
     return (
         <Art className={className}>
             <Ground />
@@ -374,6 +376,34 @@ export function ZeroArt({ className }: ArtProps) {
     );
 }
 
+/** «Славный охотник»: the snake of «Охота на змей» under a shamrock, caught at 20. */
+export function HunterArt({ className }: ArtProps) {
+    // A shamrock leaf: a heart with its tip at the centre, turned per leaf.
+    const leaf = (angle: number) => (
+        <path
+            key={angle}
+            d="M0 0C-13 -8 -15 -24 -5 -23C-1 -23 0 -20 0 -18C0 -20 1 -23 5 -23C15 -24 13 -8 0 0Z"
+            fill={GREEN}
+            transform={`translate(52 40) rotate(${angle})`}
+        />
+    );
+    return (
+        <Art className={className}>
+            <Ground y={122} rx={88} />
+            <Spark x={24} y={86} color={CREAM} />
+            <Spark x={216} y={106} size={0.8} color={LILAC} />
+            <path d="M52 42l-4 20" stroke={GREEN_DARK} strokeWidth="3.5" strokeLinecap="round" />
+            {[0, 120, 240].map(leaf)}
+            <text x={206} y={44} textAnchor="middle" fontSize="22" fontWeight="800" fill={CREAM} fontFamily="inherit" transform="rotate(8 206 44)">20</text>
+            {/* The snake: one stroke for the body, the head and the tongue at its end. */}
+            <path d="M30 108C50 68 90 62 108 94C124 122 160 120 176 92" stroke={SUN} strokeWidth="13" fill="none" strokeLinecap="round" />
+            <ellipse cx="182" cy="82" rx="13" ry="9.5" transform="rotate(-60 182 82)" fill={SUN} />
+            <circle cx="184" cy="77.5" r="2.2" fill={INK} />
+            <path d="M188.5 70.5l8.5 -6.5M188.5 70.5l9.5 2.2" stroke={CORAL} strokeWidth="2.2" strokeLinecap="round" />
+        </Art>
+    );
+}
+
 /** The last card: fireworks. */
 export function FinaleArt({ className }: ArtProps) {
     const bursts = [
@@ -426,10 +456,11 @@ const ART: Record<ReviewArt, (props: ArtProps) => ReactNode> = {
     nemesis: NemesisArt,
     mars: MarsArt,
     euro: EuroArt,
-    bribes: BribesArt,
+    tricks: TricksArt,
     m67: M67Art,
     m42: M42Art,
     zero: ZeroArt,
+    hunter: HunterArt,
     finale: FinaleArt,
 };
 

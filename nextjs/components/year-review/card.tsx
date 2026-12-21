@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { GameImage } from "@/components/game-image";
 import { cn } from "@/lib/utils";
-import { formatReviewNumber, type ReviewCard } from "./cards";
+import { formatReviewNumber, reviewDecimals, type ReviewCard } from "./cards";
 import { ReviewArtView } from "./art";
 import { Confetti } from "./confetti";
 import { useCountUp } from "./use-count-up";
@@ -17,6 +17,9 @@ import { useCountUp } from "./use-count-up";
 export function ReviewCardView({ card, children }: { card: ReviewCard; children?: ReactNode }) {
     const numeric = card.count !== undefined;
     const animated = useCountUp(card.count ?? 0);
+    // The count flips through numbers of the shape it lands on: a tally of
+    // matches is whole on every frame, a rate keeps the decimals it ends with.
+    const decimals = reviewDecimals(card.count ?? 0);
     const hasBoxArt = !!card.game?.imageUrl;
 
     return (
@@ -44,7 +47,7 @@ export function ReviewCardView({ card, children }: { card: ReviewCard; children?
                         // The sans face, not the mono one: a monospace decimal
                         // comma takes a whole digit's advance and splits the number.
                         <p className="mt-2 text-6xl leading-none font-black tracking-tight tabular-nums">
-                            {formatReviewNumber(animated)}
+                            {formatReviewNumber(animated, decimals)}
                             {card.countSuffix}
                         </p>
                     ) : (

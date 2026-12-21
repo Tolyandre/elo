@@ -37,12 +37,19 @@ so a rename never stales anything.
 | `best_winrate_game`, `worst_winrate_game` | Among the games played **more than 5 times** (competitive matches), the highest and the lowest share of wins. A win is the match's top score; a shared top is a win for everyone on it (the profile's gold rule). Ties prefer the game played more, then the smaller id. |
 | `most_beaten_opponent`, `nemesis` | Pairwise over competitive matches: the player taken more points from than anyone else, and the player who took more points from this one. A tie is neither. |
 | `terraforming_mars` | The player's matches of games tagged «Марс» against the reference player's, in percent — above 100 when the player played more, 100 for the reference player. |
-| `euro_share`, `bribes_share` | The player's matches of games tagged «Евро» / «Взятки и избавление от карт» out of the community's **participations** — the sum over every player of their such matches. |
+| `euro_share`, `tricks_share` | The player's **distinct games** tagged «Евро» / «Взятки и избавление от карт» out of the community's — the distinct such games anyone in the feed played, each title once. Several matches of one game are one, and 100 means the player tried every such game the community did. |
 | `score_67_matches`, `score_42_matches` | Matches whose score, written the way the player reads it, contains `67` / `42`: 67, 670, 167, 0.67, 1674. |
 | `zero_score_matches` | Competitive matches finished with a score of exactly 0. |
+| `st_patrick_score_20_matches` | Matches of «Охота на змей» (St. Patrick) finished with a score of exactly 20 — the «Славный охотник» card. |
 
 The feed is the tenant's: the openness rule at the match date, the same
 predicate the tenant feed uses (ADR-36).
+
+The tag shares count games where the rest of the review counts matches: a
+euro game played ten times is one euro game, and the share says how much of
+the community's range the player covered. «Взятки и избавление от карт» tags
+the trick-taking games — «взятка» is a trick — so that stat and its code go
+by `tricks`, while the card keeps the pun in its kicker, «Взяточник».
 
 ### Degenerate stats are omitted
 
@@ -129,6 +136,13 @@ refuse these ids with a 400 (`ErrWellKnownTagDeleteForbidden`,
 for them and toasts the server's reason. Renaming stays allowed. Migration 088
 seeds «Марс» under its id (`ON CONFLICT DO NOTHING`); the reference player is
 a row of the live database only, and a database without it reports no ratio.
+
+The «Славный охотник» stat keys on the game «Охота на змей» (St. Patrick),
+`00000000-0000-0000-0000-000000000005` (wire `1111111111111116`) — a
+live-database row like the reference player, and one a database without it
+answers with no hunts. It needs no protection of its own: a game with
+matches cannot be deleted (`matches.game_id` has no cascade), and a game
+without matches has no hunts to lose.
 
 ## Consequences
 

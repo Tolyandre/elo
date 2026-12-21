@@ -768,16 +768,17 @@ YearReviewRatio:
 YearReviewShare:
   type: object
   properties:
-    player_matches:
+    player_games:
       type: integer
-    community_matches:
+      description: The distinct tagged games the player played in the year — a game played any number of times counts once.
+    community_games:
       type: integer
-      description: The community's participations — the sum over every player of their matches.
+      description: The distinct tagged games anyone in the tenant's feed played, each title once.
     percent:
       type: number
       format: double
-      description: player_matches / community_matches in percent, two decimals.
-  required: [player_matches, community_matches, percent]
+      description: player_games / community_games in percent, two decimals.
+  required: [player_games, community_games, percent]
 
 YearReview:
   type: object
@@ -832,11 +833,16 @@ YearReview:
     euro_share:
       allOf:
         - $ref: '#/YearReviewShare'
-      description: The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none.
-    bribes_share:
+      description: >-
+        The «Европеец» share — the distinct games tagged «Евро» the player
+        played out of the distinct such games the community played. Omitted
+        when the player played none.
+    tricks_share:
       allOf:
         - $ref: '#/YearReviewShare'
-      description: The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
+      description: >-
+        The «Взяточник» share — the same for games tagged «Взятки и
+        избавление от карт». Omitted when the player played none.
     score_67_matches:
       type: integer
       description: Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
@@ -846,4 +852,9 @@ YearReview:
     zero_score_matches:
       type: integer
       description: Competitive matches the player finished with a score of exactly 0. Omitted when zero.
+    st_patrick_score_20_matches:
+      type: integer
+      description: >-
+        Matches of «Охота на змей» (St. Patrick) the player finished with a
+        score of exactly 20 — the «Славный охотник» card. Omitted when zero.
   required: [player_id, player_name, tenant_id, year, available_years, total_matches]

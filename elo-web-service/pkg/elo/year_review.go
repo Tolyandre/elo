@@ -112,11 +112,12 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 		})
 	}
 	stats := computeYearReview(input, yearReviewOptions{
-		PlayerID:    playerID,
-		ReferenceID: YearReviewReferencePlayerID,
-		MarsTagID:   TagMars,
-		EuroTagID:   TagEuro,
-		BribesTagID: TagBribes,
+		PlayerID:        playerID,
+		ReferenceID:     YearReviewReferencePlayerID,
+		MarsTagID:       TagMars,
+		EuroTagID:       TagEuro,
+		TricksTagID:     TagTricks,
+		StPatrickGameID: YearReviewStPatrickGameID,
 	})
 	if stats.TotalMatches == 0 {
 		// Nothing to cache: an empty year is one cheap read away anyway.

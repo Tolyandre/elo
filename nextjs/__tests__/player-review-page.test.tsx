@@ -137,7 +137,8 @@ describe("player review page", () => {
         expect(state.fetches).toEqual([2024]);
         expect(page.container.querySelector('[data-testid="review-card"]')?.textContent).toBe("cover: Игрок");
         const header = page.container.querySelector('[data-testid="site-header"]');
-        expect(header?.textContent).toContain("Итоги 2024 года");
+        // The title names whose year it is once the review is in.
+        expect(header?.querySelector("h1")?.textContent).toBe("Итоги 2024 года — Игрок");
         // The header's switcher offers every year with data.
         expect(header?.querySelector('[data-testid="year-switcher"]')?.textContent).toBe("20262024");
         page.unmount();
@@ -147,8 +148,9 @@ describe("player review page", () => {
         state.review = review({ available_years: [2026, 2025] });
         const page = await renderPage();
         expect(page.container.textContent).toContain("В 2026 году партий не было");
-        expect(page.container.textContent).toContain("Есть итогы за 2025");
+        expect(page.container.textContent).toContain("Есть итоги за 2025");
         expect(page.container.querySelector('[data-testid="review-card"]')).toBeNull();
+        expect(page.container.querySelector('[data-testid="site-header"] h1')?.textContent).toBe("Итоги 2026 года — Игрок");
         page.unmount();
     });
 
@@ -157,6 +159,8 @@ describe("player review page", () => {
         const page = await renderPage();
         expect(page.container.textContent).toContain("Ошибка 500");
         expect(page.container.querySelector('[data-testid="review-card"]')).toBeNull();
+        // Nothing was read, so the title has no name to carry.
+        expect(page.container.querySelector('[data-testid="site-header"] h1')?.textContent).toBe("Итоги 2026 года");
         page.unmount();
     });
 

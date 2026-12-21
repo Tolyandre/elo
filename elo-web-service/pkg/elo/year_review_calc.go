@@ -38,7 +38,9 @@ type yearReviewOptions struct {
 	ReferenceID id.ID
 	MarsTagID   id.ID
 	EuroTagID   id.ID
-	BribesTagID id.ID
+	TricksTagID id.ID
+	// StPatrickGameID is the game the «Славный охотник» stat counts in.
+	StPatrickGameID id.ID
 }
 
 // YearReviewStats is the cached half of a year review: ids and counts, no
@@ -54,10 +56,11 @@ type YearReviewStats struct {
 	Nemesis            *ReviewOpponent  `json:"nemesis,omitempty"`
 	TerraformingMars   *ReviewRatio     `json:"terraforming_mars,omitempty"`
 	EuroShare          *ReviewShare     `json:"euro_share,omitempty"`
-	BribesShare        *ReviewShare     `json:"bribes_share,omitempty"`
+	TricksShare        *ReviewShare     `json:"tricks_share,omitempty"`
 	Score67Matches     int              `json:"score_67_matches,omitempty"`
 	Score42Matches     int              `json:"score_42_matches,omitempty"`
 	ZeroScoreMatches   int              `json:"zero_score_matches,omitempty"`
+	StPatrickScore20   int              `json:"st_patrick_score_20_matches,omitempty"`
 }
 
 // ReviewGameCount names a game and how many times the player played it.
@@ -90,12 +93,13 @@ type ReviewRatio struct {
 	Percent           float64 `json:"percent"`
 }
 
-// ReviewShare is the player's share of the community's participations, in
-// percent.
+// ReviewShare is the player's distinct games out of the community's, in
+// percent. The community's are every such game anyone in the feed played,
+// each title once.
 type ReviewShare struct {
-	PlayerMatches    int     `json:"player_matches"`
-	CommunityMatches int     `json:"community_matches"`
-	Percent          float64 `json:"percent"`
+	PlayerGames    int     `json:"player_games"`
+	CommunityGames int     `json:"community_games"`
+	Percent        float64 `json:"percent"`
 }
 
 // computeYearReview reduces one year's feed rows to the review. The input
@@ -106,6 +110,9 @@ type ReviewShare struct {
 //     a match without them counts nowhere but the community denominators.
 //   - Those count every match mode, coop included. Coop participants are
 //     stored with a score of 0, so they never reach the score-based stats.
+//   - The tag shares count games, not matches: a game the player sat at any
+//     number of times is one, out of the distinct tagged games anyone in
+//     the feed played.
 //   - A win is the top score of a competitive match; a shared top score is a
 //     win for everyone on it (the gold medal rule of the profile).
 //   - Opponents are pairwise: "beaten" is a higher score than theirs in the
@@ -120,7 +127,7 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		coop    bool
 		mars    bool
 		euro    bool
-		bribes  bool
+		tricks  bool
 		players []participant
 	}
 
@@ -139,28 +146,29 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 				m.mars = true
 			case opts.EuroTagID:
 				m.euro = true
-			case opts.BribesTagID:
-				m.bribes = true
+			case opts.TricksTagID:
+				m.tricks = true
 			}
 		}
 	}
 
 	var (
-		total           int
-		gamePlays       = map[id.ID]int{}
-		plays           = map[id.ID]int{}
-		wins            = map[id.ID]int{}
-		beaten          = map[id.ID]int{}
-		lostTo          = map[id.ID]int{}
-		marsPlayer      int
-		marsReference   int
-		euroPlayer      int
-		euroCommunity   int
-		bribesPlayer    int
-		bribesCommunity int
-		score67         int
-		score42         int
-		zeros           int
+		total         int
+		gamePlays     = map[id.ID]int{}
+		plays         = map[id.ID]int{}
+		wins          = map[id.ID]int{}
+		beaten        = map[id.ID]int{}
+		lostTo        = map[id.ID]int{}
+		marsPlayer    int
+		marsReference int
+		score67       int
+		score42       int
+		zeros         int
+		hunts         int
+		// The tag shares count titles: a game is in its set however many
+		// matches were played at it.
+		euroGames, myEuroGames     = reviewGameSet{}, reviewGameSet{}
+		tricksGames, myTricksGames = reviewGameSet{}, reviewGameSet{}
 	)
 	for _, m := range byMatch {
 		var mine float64
@@ -185,15 +193,15 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 			}
 		}
 		if m.euro {
-			euroCommunity += len(m.players)
+			euroGames.add(m.game)
 			if hasPlayer {
-				euroPlayer++
+				myEuroGames.add(m.game)
 			}
 		}
-		if m.bribes {
-			bribesCommunity += len(m.players)
+		if m.tricks {
+			tricksGames.add(m.game)
 			if hasPlayer {
-				bribesPlayer++
+				myTricksGames.add(m.game)
 			}
 		}
 
@@ -230,6 +238,11 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		if mine == 0 {
 			zeros++
 		}
+		// The «Славный охотник» tally: a match of the hunt's game at exactly
+		// 20 points.
+		if m.game == opts.StPatrickGameID && mine == 20 {
+			hunts++
+		}
 
 		for _, p := range m.players {
 			switch {
@@ -242,7 +255,7 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		}
 	}
 
-	out := YearReviewStats{TotalMatches: total, Score67Matches: score67, Score42Matches: score42, ZeroScoreMatches: zeros}
+	out := YearReviewStats{TotalMatches: total, Score67Matches: score67, Score42Matches: score42, ZeroScoreMatches: zeros, StPatrickScore20: hunts}
 	if game, n, ok := maxReviewCount(gamePlays); ok {
 		out.MostPlayedGame = &ReviewGameCount{GameID: game, Matches: n}
 	}
@@ -261,13 +274,26 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 			Percent:           reviewPercent(marsPlayer, marsReference),
 		}
 	}
-	if euroPlayer > 0 && euroCommunity > 0 {
-		out.EuroShare = &ReviewShare{PlayerMatches: euroPlayer, CommunityMatches: euroCommunity, Percent: reviewPercent(euroPlayer, euroCommunity)}
-	}
-	if bribesPlayer > 0 && bribesCommunity > 0 {
-		out.BribesShare = &ReviewShare{PlayerMatches: bribesPlayer, CommunityMatches: bribesCommunity, Percent: reviewPercent(bribesPlayer, bribesCommunity)}
-	}
+	out.EuroShare = reviewGameShare(myEuroGames, euroGames)
+	out.TricksShare = reviewGameShare(myTricksGames, tricksGames)
 	return out
+}
+
+// reviewGameSet is the distinct games a tag share counts.
+type reviewGameSet map[id.ID]struct{}
+
+func (s reviewGameSet) add(game id.ID) {
+	s[game] = struct{}{}
+}
+
+// reviewGameShare is the player's titles as a share of the community's, or
+// nil — no card — when the player played none. The player's titles are among
+// the community's, so a non-empty numerator always has a denominator.
+func reviewGameShare(player, community reviewGameSet) *ReviewShare {
+	if len(player) == 0 {
+		return nil
+	}
+	return &ReviewShare{PlayerGames: len(player), CommunityGames: len(community), Percent: reviewPercent(len(player), len(community))}
 }
 
 // maxReviewCount picks the key with the highest count; ties go to the smaller

@@ -1439,16 +1439,18 @@ export interface components {
             nemesis?: components["schemas"]["YearReviewOpponent"];
             /** @description The «Марс» ratio: the player's matches of games tagged «Марс» against the reference player's, in percent. Omitted when either played none. */
             terraforming_mars?: components["schemas"]["YearReviewRatio"];
-            /** @description The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none. */
+            /** @description The «Европеец» share — the distinct games tagged «Евро» the player played out of the distinct such games the community played. Omitted when the player played none. */
             euro_share?: components["schemas"]["YearReviewShare"];
             /** @description The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none. */
-            bribes_share?: components["schemas"]["YearReviewShare"];
+            tricks_share?: components["schemas"]["YearReviewShare"];
             /** @description Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero. */
             score_67_matches?: number;
             /** @description Matches where the player's score contains "42". Omitted when zero. */
             score_42_matches?: number;
             /** @description Competitive matches the player finished with a score of exactly 0. Omitted when zero. */
             zero_score_matches?: number;
+            /** @description Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero. */
+            st_patrick_score_20_matches?: number;
         };
         YearReviewGameCount: {
             game_id: components["schemas"]["Base58ID"];
@@ -1482,12 +1484,13 @@ export interface components {
             percent: number;
         };
         YearReviewShare: {
-            player_matches: number;
-            /** @description The community's participations — the sum over every player of their matches. */
-            community_matches: number;
+            /** @description The distinct tagged games the player played in the year — a game played any number of times counts once. */
+            player_games: number;
+            /** @description The distinct tagged games anyone in the tenant's feed played, each title once. */
+            community_games: number;
             /**
              * Format: double
-             * @description player_matches / community_matches in percent, two decimals.
+             * @description player_games / community_games in percent, two decimals.
              */
             percent: number;
         };

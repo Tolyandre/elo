@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/tolyandre/elo-web-service/pkg/id"
@@ -12,26 +13,31 @@ import (
 // The ids of the fixture vocabulary. Plain strings: the computation only
 // compares ids, it never parses them.
 var (
-	testMe       = id.ID("me")
-	testMisha    = id.ID("misha")
-	testAlice    = id.ID("alice")
-	testBob      = id.ID("bob")
-	testGameA    = id.ID("game-a")
-	testGameB    = id.ID("game-b")
-	testGameEuro = id.ID("game-euro")
-	testGameMars = id.ID("game-mars")
-	testTagMars  = id.ID("tag-mars")
-	testTagEuro  = id.ID("tag-euro")
-	testTagBrib  = id.ID("tag-brib")
+	testMe         = id.ID("me")
+	testMisha      = id.ID("misha")
+	testAlice      = id.ID("alice")
+	testBob        = id.ID("bob")
+	testGameA      = id.ID("game-a")
+	testGameB      = id.ID("game-b")
+	testGameEuro   = id.ID("game-euro")
+	testGameEuro2  = id.ID("game-euro-2")
+	testGameEuro3  = id.ID("game-euro-3")
+	testGameTricks = id.ID("game-tricks")
+	testGameMars   = id.ID("game-mars")
+	testGameSnakes = id.ID("game-snakes")
+	testTagMars    = id.ID("tag-mars")
+	testTagEuro    = id.ID("tag-euro")
+	testTagTrick   = id.ID("tag-trick")
 )
 
 func testReviewOptions() yearReviewOptions {
 	return yearReviewOptions{
-		PlayerID:    testMe,
-		ReferenceID: testMisha,
-		MarsTagID:   testTagMars,
-		EuroTagID:   testTagEuro,
-		BribesTagID: testTagBrib,
+		PlayerID:        testMe,
+		ReferenceID:     testMisha,
+		MarsTagID:       testTagMars,
+		EuroTagID:       testTagEuro,
+		TricksTagID:     testTagTrick,
+		StPatrickGameID: testGameSnakes,
 	}
 }
 
@@ -90,14 +96,15 @@ func TestComputeYearReview_EmptyYearHidesEverything(t *testing.T) {
 func TestComputeYearReview_Stats(t *testing.T) {
 	// One mixed year for "me". The tallies read off the per-match comments:
 	//   - game A x7, game B x6, euro x3, «Марс» x2 → 18 matches, 16 of them
-	//     mine (the bribes match and the last «Марс» one are not) → total 16;
+	//     mine (the second euro match and the last «Марс» one are not) →
+	//     total 16;
 	//   - game A: 5 wins of 7; game B: 3 of 6 (the 4:4 with Миша is a shared
 	//     top, hence a win) → best A 71.43%, worst B 50%;
 	//   - pairwise: bob beaten 6 times (five in game A, once in the euro
 	//     match), alice 5; lost to alice 3 and to Миша 3 — alice takes the
 	//     card on the smaller id;
-	//   - euro: 3 + 2 + 4 participations, 2 of them mine; the bribes-tagged
-	//     match is not mine → hidden;
+	//   - euro: two titles, one match of the second, which is not mine → 1
+	//     of 2; the tricks tag rides that match alone → hidden;
 	//   - «Марс»: one match with me and Миша, one with Миша only → 1 to 2;
 	//   - one zero score; the coop zeros never count.
 	rows := reviewRows(
@@ -115,7 +122,7 @@ func TestComputeYearReview_Stats(t *testing.T) {
 		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 4, testMisha: 4}},                                            // shared top: a win; pairwise tied
 		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 6, testAlice: 5}},                                            // win; +alice
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testMe: 5, testAlice: 6, testBob: 3}}, // -alice +bob
-		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro, testTagBrib}, scores: map[id.ID]float64{testAlice: 6, testBob: 3}},
+		fixtureMatch{game: testGameEuro2, tags: []id.ID{testTagEuro, testTagTrick}, scores: map[id.ID]float64{testAlice: 6, testBob: 3}},
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0, testBob: 0, testMisha: 0}},
 		fixtureMatch{game: testGameMars, tags: []id.ID{testTagMars}, scores: map[id.ID]float64{testMe: 60, testMisha: 50}},
 		fixtureMatch{game: testGameMars, tags: []id.ID{testTagMars}, scores: map[id.ID]float64{testMisha: 70, testAlice: 40}},
@@ -131,7 +138,7 @@ func TestComputeYearReview_Stats(t *testing.T) {
 		MostBeatenOpponent: &ReviewOpponent{PlayerID: testBob, Matches: 6},
 		Nemesis:            &ReviewOpponent{PlayerID: testAlice, Matches: 3}, // tied with Миша at 3: the smaller id
 		TerraformingMars:   &ReviewRatio{PlayerMatches: 1, ReferencePlayerID: testMisha, ReferenceMatches: 2, Percent: 50},
-		EuroShare:          &ReviewShare{PlayerMatches: 2, CommunityMatches: 9, Percent: 22.22},
+		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50},
 		ZeroScoreMatches:   1,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -321,6 +328,99 @@ func TestComputeYearReview_OpponentsNeedAWinOrALoss(t *testing.T) {
 	}
 }
 
+func TestComputeYearReview_TagSharesCountDistinctGames(t *testing.T) {
+	euro := []id.ID{testTagEuro}
+	tricks := []id.ID{testTagTrick}
+	got := computeYearReview(reviewRows(
+		// Three matches of one euro title, a coop one among them: one title.
+		fixtureMatch{game: testGameEuro, tags: euro, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
+		fixtureMatch{game: testGameEuro, tags: euro, scores: map[id.ID]float64{testMe: 3, testAlice: 2}},
+		fixtureMatch{game: testGameEuro, tags: euro, coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0}},
+		// A second title of mine, tagged with both tags.
+		fixtureMatch{game: testGameEuro2, tags: []id.ID{testTagEuro, testTagTrick}, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
+		// A third euro title played twice without me: still one title.
+		fixtureMatch{game: testGameEuro3, tags: euro, scores: map[id.ID]float64{testAlice: 1, testBob: 2}},
+		fixtureMatch{game: testGameEuro3, tags: euro, scores: map[id.ID]float64{testAlice: 1, testBob: 2}},
+		// A second trick-taking title nobody but the others played.
+		fixtureMatch{game: testGameTricks, tags: tricks, scores: map[id.ID]float64{testAlice: 1, testBob: 2}},
+	), testReviewOptions())
+
+	if want := (&ReviewShare{PlayerGames: 2, CommunityGames: 3, Percent: 66.67}); !reflect.DeepEqual(got.EuroShare, want) {
+		t.Errorf("EuroShare = %+v, want %+v", got.EuroShare, want)
+	}
+	if want := (&ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50}); !reflect.DeepEqual(got.TricksShare, want) {
+		t.Errorf("TricksShare = %+v, want %+v", got.TricksShare, want)
+	}
+}
+
+func TestComputeYearReview_StPatrickScore20(t *testing.T) {
+	snakes := func(mine, other float64) fixtureMatch {
+		return fixtureMatch{game: testGameSnakes, scores: map[id.ID]float64{testMe: mine, testAlice: other}}
+	}
+
+	// Exactly 20 counts, whatever the others scored; a neighbouring score, a
+	// 20 elsewhere and a 20 of someone else's do not.
+	got := computeYearReview(reviewRows(
+		snakes(20, 5),
+		snakes(20, 30),
+		snakes(19, 0),
+		snakes(21, 0),
+		snakes(200, 0),
+		snakes(120, 0),
+		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 20, testAlice: 1}},
+		fixtureMatch{game: testGameSnakes, scores: map[id.ID]float64{testAlice: 20, testBob: 1}},
+	), testReviewOptions())
+	if got.StPatrickScore20 != 2 {
+		t.Errorf("StPatrickScore20 = %d, want 2", got.StPatrickScore20)
+	}
+
+	// Without a qualifying match the stat is zero, and so omitted.
+	got = computeYearReview(reviewRows(snakes(21, 5)), testReviewOptions())
+	if got.StPatrickScore20 != 0 {
+		t.Errorf("StPatrickScore20 = %d, want 0", got.StPatrickScore20)
+	}
+}
+
+// The cache stores the stats under their wire names: a json tag that drifts
+// from the API would not fail anywhere, it would just empty a card of every
+// cached review. Real ids — the json hooks of id.ID refuse the fixture's
+// shorthand — and the ids must come back canonical from their wire form.
+func TestYearReviewStatsJSONRoundTrip(t *testing.T) {
+	game := mustParseID("test: game id", "00000000-0000-0000-0000-000000000101")
+	player := mustParseID("test: player id", "00000000-0000-0000-0000-000000000201")
+	full := YearReviewStats{
+		TotalMatches:       24,
+		MostPlayedGame:     &ReviewGameCount{GameID: game, Matches: 8},
+		BestWinRateGame:    &ReviewWinRate{GameID: game, Wins: 6, Matches: 8, Percent: 75},
+		WorstWinRateGame:   &ReviewWinRate{GameID: game, Wins: 1, Matches: 6, Percent: 16.67},
+		MostBeatenOpponent: &ReviewOpponent{PlayerID: player, Matches: 6},
+		Nemesis:            &ReviewOpponent{PlayerID: player, Matches: 5},
+		TerraformingMars:   &ReviewRatio{PlayerMatches: 3, ReferencePlayerID: player, ReferenceMatches: 4, Percent: 75},
+		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50},
+		TricksShare:        &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
+		Score67Matches:     1,
+		Score42Matches:     1,
+		ZeroScoreMatches:   1,
+		StPatrickScore20:   1,
+	}
+	raw, err := json.Marshal(full)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	for _, name := range []string{"euro_share", "tricks_share", "st_patrick_score_20_matches"} {
+		if !strings.Contains(string(raw), `"`+name+`"`) {
+			t.Errorf("the wire JSON has no %q:\n%s", name, raw)
+		}
+	}
+	var back YearReviewStats
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if !reflect.DeepEqual(back, full) {
+		t.Fatalf("round trip =\n%s\nwant\n%s", reviewJSON(t, back), reviewJSON(t, full))
+	}
+}
+
 func TestComputeYearReview_CoopOnlyYearCountsTotalsAndTags(t *testing.T) {
 	got := computeYearReview(reviewRows(
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0}},
@@ -328,7 +428,7 @@ func TestComputeYearReview_CoopOnlyYearCountsTotalsAndTags(t *testing.T) {
 	want := YearReviewStats{
 		TotalMatches:   1,
 		MostPlayedGame: &ReviewGameCount{GameID: testGameEuro, Matches: 1},
-		EuroShare:      &ReviewShare{PlayerMatches: 1, CommunityMatches: 2, Percent: 50},
+		EuroShare:      &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("review =\n%s\nwant\n%s", reviewJSON(t, got), reviewJSON(t, want))
@@ -336,18 +436,18 @@ func TestComputeYearReview_CoopOnlyYearCountsTotalsAndTags(t *testing.T) {
 }
 
 func TestComputeYearReview_MatchesWithoutThePlayerAreNotTheirs(t *testing.T) {
-	// Two euro matches without me, one with me: the share sees all seven
-	// participations, the total and the game count only my match.
+	// Two other euro titles without me, mine a third: the share sees all
+	// three titles, the total and the game count only my match.
 	got := computeYearReview(reviewRows(
-		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testAlice: 6, testBob: 3}},
-		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testAlice: 6, testBob: 3, testMisha: 1}},
+		fixtureMatch{game: testGameEuro2, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testAlice: 6, testBob: 3}},
+		fixtureMatch{game: testGameEuro3, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testAlice: 6, testBob: 3, testMisha: 1}},
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testMe: 6, testAlice: 3}},
 	), testReviewOptions())
 	want := YearReviewStats{
 		TotalMatches:       1,
 		MostPlayedGame:     &ReviewGameCount{GameID: testGameEuro, Matches: 1},
 		MostBeatenOpponent: &ReviewOpponent{PlayerID: testAlice, Matches: 1},
-		EuroShare:          &ReviewShare{PlayerMatches: 1, CommunityMatches: 7, Percent: 14.29},
+		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 3, Percent: 33.33},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("review =\n%s\nwant\n%s", reviewJSON(t, got), reviewJSON(t, want))

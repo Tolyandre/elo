@@ -90,7 +90,10 @@ function ReviewPageContent() {
         () => <YearSwitcher years={years} year={year} onChange={switchYear} />,
         [years, year, switchYear],
     )
-    const header = <PageHeader title={`Итоги ${year} года`} icon={<Sparkles className="size-5" />} action={headerAction} />
+    // Whose year it is joins the title once the review is in: the cover card
+    // says it too, but only while it is the card on screen.
+    const title = review ? `Итоги ${year} года — ${resolvePlayer(review.player_id)}` : `Итоги ${year} года`
+    const header = <PageHeader title={title} icon={<Sparkles className="size-5" />} action={headerAction} />
     const profileHref = playerHref(id ?? '')
 
     if (!id) {
@@ -169,7 +172,7 @@ function ReviewPageContent() {
                         </Button>
                     )}
                 >
-                    {otherYears.length > 0 ? <>Есть итогы за {otherYears.join(', ')}</> : undefined}
+                    {otherYears.length > 0 ? <>Есть итоги за {otherYears.join(', ')}</> : undefined}
                 </EmptyState>
             </PageContainer>
         )

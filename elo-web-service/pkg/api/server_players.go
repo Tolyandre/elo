@@ -414,15 +414,16 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 
 	stats := review.Stats
 	out := YearReview{
-		PlayerId:         player.ID,
-		PlayerName:       player.Name,
-		TenantId:         parseIDParam(request.Params.Tenant),
-		Year:             request.Params.Year,
-		AvailableYears:   review.AvailableYears,
-		TotalMatches:     stats.TotalMatches,
-		Score67Matches:   reviewCount(stats.Score67Matches),
-		Score42Matches:   reviewCount(stats.Score42Matches),
-		ZeroScoreMatches: reviewCount(stats.ZeroScoreMatches),
+		PlayerId:                player.ID,
+		PlayerName:              player.Name,
+		TenantId:                parseIDParam(request.Params.Tenant),
+		Year:                    request.Params.Year,
+		AvailableYears:          review.AvailableYears,
+		TotalMatches:            stats.TotalMatches,
+		Score67Matches:          reviewCount(stats.Score67Matches),
+		Score42Matches:          reviewCount(stats.Score42Matches),
+		ZeroScoreMatches:        reviewCount(stats.ZeroScoreMatches),
+		StPatrickScore20Matches: reviewCount(stats.StPatrickScore20),
 	}
 	if g := stats.MostPlayedGame; g != nil {
 		out.MostPlayedGame = &YearReviewGameCount{GameId: g.GameID, Matches: g.Matches}
@@ -450,8 +451,8 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 	if sh := stats.EuroShare; sh != nil {
 		out.EuroShare = yearReviewShare(sh)
 	}
-	if sh := stats.BribesShare; sh != nil {
-		out.BribesShare = yearReviewShare(sh)
+	if sh := stats.TricksShare; sh != nil {
+		out.TricksShare = yearReviewShare(sh)
 	}
 	return GetPlayerYearReview200JSONResponse{Status: StatusSuccess, Data: out}, nil
 }
@@ -473,7 +474,7 @@ func yearReviewOpponent(o *elo.ReviewOpponent) *YearReviewOpponent {
 }
 
 func yearReviewShare(sh *elo.ReviewShare) *YearReviewShare {
-	return &YearReviewShare{PlayerMatches: sh.PlayerMatches, CommunityMatches: sh.CommunityMatches, Percent: sh.Percent}
+	return &YearReviewShare{PlayerGames: sh.PlayerGames, CommunityGames: sh.CommunityGames, Percent: sh.Percent}
 }
 
 // ---------------------------------------------------------------------------

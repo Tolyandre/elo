@@ -19,10 +19,11 @@ export type ReviewArt =
     | "nemesis"
     | "mars"
     | "euro"
-    | "bribes"
+    | "tricks"
     | "m67"
     | "m42"
     | "zero"
+    | "hunter"
     | "finale";
 
 export type ReviewCard = {
@@ -57,7 +58,11 @@ export type ReviewNames = {
     gameImage: (id: Base58ID) => string | null;
 };
 
-const numberFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+// One formatter per precision, made on first use: the deck formats every
+// frame of a count-up, at the precision of the number it lands on
+// (reviewDecimals).
+const numberFormats = new Map<number, Intl.NumberFormat>();
+const decimalSeparator = new Intl.NumberFormat("ru-RU").formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ",";
 
 // The years a review can be asked for — the backend's range.
 const MIN_YEAR = 2000;
@@ -73,9 +78,23 @@ export function resolveReviewYear(raw: string | null, now: Date = new Date()): n
     return now.getUTCFullYear();
 }
 
-/** A number the way the cards show it: decimal comma, at most two digits. */
-export function formatReviewNumber(n: number): string {
-    return numberFormat.format(n);
+/** A number the way the cards show it: decimal comma, at most `decimals` digits (two by default). */
+export function formatReviewNumber(n: number, decimals = 2): string {
+    let format = numberFormats.get(decimals);
+    if (!format) numberFormats.set(decimals, (format = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: decimals })));
+    return format.format(n);
+}
+
+/**
+ * The decimals a number shows as a card's count: 21 and 50 show none, 71.43
+ * shows two. The count-up formats its every frame with the decimals of the
+ * number it lands on, so a tally of matches never flips through "14,37" on
+ * its way to 21.
+ */
+export function reviewDecimals(n: number): number {
+    const shown = formatReviewNumber(n);
+    const at = shown.indexOf(decimalSeparator);
+    return at === -1 ? 0 : shown.length - at - 1;
 }
 
 function plural(n: number, one: string, few: string, many: string): string {
@@ -186,16 +205,18 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
         cards.push({
             id: "mars",
             art: "mars",
-            kicker: "Терраформируем Марс",
+            kicker: "Терраформирование Марса",
             headline: percent(r.percent),
             count: r.percent,
             countSuffix: "%",
-            subject: isReference ? "это вы — точка отсчёта" : "от показателя игрока",
+            subject: isReference ? `вы задаёте эталон` : `по сравнению с игроком ${names.referenceName}`,
             caption: isReference
-                ? `Эталон года: ${r.player_matches} ${partyNoun(r.player_matches)} с тегом «Марс»`
-                : `Эталон — ${names.referenceName}: ${r.reference_matches} ${partyNoun(r.reference_matches)}. У вас — ${r.player_matches}`,
+                ? `Марс покорён: ${r.player_matches} ${partyNoun(r.player_matches)} с тегом «Марс»`
+                : `${names.referenceName}: ${r.reference_matches} ${partyNoun(r.reference_matches)} с тегом «Марс». У вас — ${r.player_matches}`,
         });
     }
+    // The tag shares count titles — the games the player sat at, out of
+    // every such title the community played.
     const share = (id: string, art: ReviewArt, kicker: string, tag: string, what: string) =>
         (s: NonNullable<YearReview["euro_share"]>): ReviewCard => ({
             id,
@@ -204,11 +225,11 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             headline: percent(s.percent),
             count: s.percent,
             countSuffix: "%",
-            subject: `${what} сообщества — ваши`,
-            caption: `С тегом «${tag}»: у вас ${s.player_matches}, у всего сообщества ${s.community_matches}`,
+            subject: `${what}, в которые вы сыграли`,
+            caption: `С тегом «${tag}»: ${s.player_games} из ${s.community_games} ${s.community_games === 1 ? "игры" : "игр"} сообщества`,
         });
-    if (review.euro_share) cards.push(share("euro", "euro", "Европеец", "Евро", "доля всех евро-партий")(review.euro_share));
-    if (review.bribes_share) cards.push(share("bribes", "bribes", "Взяточник", "Взятки и избавление от карт", "доля всех партий со взятками")(review.bribes_share));
+    if (review.euro_share) cards.push(share("euro", "euro", "Европеец", "Евро", "доля разных евро-игр")(review.euro_share));
+    if (review.tricks_share) cards.push(share("tricks", "tricks", "Взяточник", "Взятки и избавление от карт", "доля разных игр со взятками")(review.tricks_share));
 
     const scoreCard = (id: string, art: ReviewArt, kicker: string, caption: string) => (n: number): ReviewCard => ({
         id,
@@ -222,6 +243,9 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
     if (review.score_67_matches) cards.push(scoreCard("m67", "m67", "Осуждающий математик", "со счётом, в котором спрятано 67")(review.score_67_matches));
     if (review.score_42_matches) cards.push(scoreCard("m42", "m42", "Добрый математик", "со счётом, в котором спрятано 42")(review.score_42_matches));
     if (review.zero_score_matches) cards.push(scoreCard("zero", "zero", "Вышел в ноль", "с точным нулём в графе очков")(review.zero_score_matches));
+    if (review.st_patrick_score_20_matches) {
+        cards.push(scoreCard("hunter", "hunter", "Славный охотник", "в «Охоте на змей» со счётом ровно 20")(review.st_patrick_score_20_matches));
+    }
 
     cards.push({
         id: "finale",

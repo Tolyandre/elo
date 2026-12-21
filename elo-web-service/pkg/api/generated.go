@@ -2483,10 +2483,7 @@ type YearReview struct {
 	// BestWinrateGame The highest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever won.
 	BestWinrateGame *YearReviewWinRate `json:"best_winrate_game,omitempty"`
 
-	// BribesShare The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
-	BribesShare *YearReviewShare `json:"bribes_share,omitempty"`
-
-	// EuroShare The «Европеец» share — the player's matches of games tagged «Евро» out of the community's. Omitted when the player played none.
+	// EuroShare The «Европеец» share — the distinct games tagged «Евро» the player played out of the distinct such games the community played. Omitted when the player played none.
 	EuroShare *YearReviewShare `json:"euro_share,omitempty"`
 
 	// MostBeatenOpponent The player the current player took more points from than from anyone else. Omitted without a single pairwise win.
@@ -2508,6 +2505,9 @@ type YearReview struct {
 	// Score67Matches Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
 	Score67Matches *int `json:"score_67_matches,omitempty"`
 
+	// StPatrickScore20Matches Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero.
+	StPatrickScore20Matches *int `json:"st_patrick_score_20_matches,omitempty"`
+
 	// TenantId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
 	TenantId Base58ID `json:"tenant_id"`
 
@@ -2516,6 +2516,9 @@ type YearReview struct {
 
 	// TotalMatches The player's feed matches of the year, every mode, coop included.
 	TotalMatches int `json:"total_matches"`
+
+	// TricksShare The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
+	TricksShare *YearReviewShare `json:"tricks_share,omitempty"`
 
 	// WorstWinrateGame The lowest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever lost; when it would be the same single game as the best, only one of the two is present.
 	WorstWinrateGame *YearReviewWinRate `json:"worst_winrate_game,omitempty"`
@@ -2554,12 +2557,14 @@ type YearReviewRatio struct {
 
 // YearReviewShare defines model for YearReviewShare.
 type YearReviewShare struct {
-	// CommunityMatches The community's participations — the sum over every player of their matches.
-	CommunityMatches int `json:"community_matches"`
+	// CommunityGames The distinct tagged games anyone in the tenant's feed played, each title once.
+	CommunityGames int `json:"community_games"`
 
-	// Percent player_matches / community_matches in percent, two decimals.
-	Percent       float64 `json:"percent"`
-	PlayerMatches int     `json:"player_matches"`
+	// Percent player_games / community_games in percent, two decimals.
+	Percent float64 `json:"percent"`
+
+	// PlayerGames The distinct tagged games the player played in the year — a game played any number of times counts once.
+	PlayerGames int `json:"player_games"`
 }
 
 // YearReviewWinRate defines model for YearReviewWinRate.
