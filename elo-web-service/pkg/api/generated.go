@@ -3073,6 +3073,12 @@ type ListAuditEventsParams struct {
 // ListAuditEventsParamsEntityType defines parameters for ListAuditEvents.
 type ListAuditEventsParamsEntityType string
 
+// AuthLoginParams defines parameters for AuthLogin.
+type AuthLoginParams struct {
+	// From The frontend mirror the login started from; must match `frontend_uri` or an allowed mirror by origin. Defaults to `frontend_uri`.
+	From *string `form:"from,omitempty" json:"from,omitempty"`
+}
+
 // PatchMeJSONBody defines parameters for PatchMe.
 type PatchMeJSONBody struct {
 	PlayerId *Base58ID `json:"player_id,omitempty"`
@@ -3080,7 +3086,9 @@ type PatchMeJSONBody struct {
 
 // AuthOAuth2CallbackParams defines parameters for AuthOAuth2Callback.
 type AuthOAuth2CallbackParams struct {
-	Code  *string `form:"code,omitempty" json:"code,omitempty"`
+	Code *string `form:"code,omitempty" json:"code,omitempty"`
+
+	// State The `state` of the login (`<mirror>|<login id>|<nonce>`), relayed as received. Its nonce must match the nonce cookie `/auth/login` set in this browser under that login id.
 	State *string `form:"state,omitempty" json:"state,omitempty"`
 }
 
@@ -4680,8 +4688,8 @@ type ServerInterface interface {
 	ListAuditEvents(c *gin.Context, params ListAuditEventsParams)
 	// AuthLogin Initiate Google OAuth2 login flow
 	// (GET /auth/login)
-	AuthLogin(c *gin.Context)
-	// AuthLogout Logout (clears session cookie)
+	AuthLogin(c *gin.Context, params AuthLoginParams)
+	// AuthLogout End the session (revokes it and clears the session cookie)
 	// (POST /auth/logout)
 	AuthLogout(c *gin.Context)
 	// GetMe Get current authenticated user
@@ -5246,6 +5254,20 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(c *gin.Context) {
 // AuthLogin operation middleware
 func (siw *ServerInterfaceWrapper) AuthLogin(c *gin.Context) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AuthLoginParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", c.Request.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter from: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	for _, middleware := range siw.HandlerMiddlewares {
 		middleware(c)
 		if c.IsAborted() {
@@ -5253,7 +5275,7 @@ func (siw *ServerInterfaceWrapper) AuthLogin(c *gin.Context) {
 		}
 	}
 
-	siw.Handler.AuthLogin(c)
+	siw.Handler.AuthLogin(c, params)
 }
 
 // AuthLogout operation middleware
@@ -8099,6 +8121,7 @@ func (response ListAuditEvents400JSONResponse) VisitListAuditEventsResponse(w ht
 }
 
 type AuthLoginRequestObject struct {
+	Params AuthLoginParams
 }
 
 type AuthLoginResponseObject interface {
@@ -8111,6 +8134,20 @@ type AuthLogin302Response struct {
 func (response AuthLogin302Response) VisitAuthLoginResponse(w http.ResponseWriter) error {
 	w.WriteHeader(302)
 	return nil
+}
+
+type AuthLogin400JSONResponse ApiError
+
+func (response AuthLogin400JSONResponse) VisitAuthLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AuthLogoutRequestObject struct {
@@ -8250,6 +8287,20 @@ func (response AuthOAuth2Callback200JSONResponse) VisitAuthOAuth2CallbackRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AuthOAuth2Callback400JSONResponse ApiError
+
+func (response AuthOAuth2Callback400JSONResponse) VisitAuthOAuth2CallbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -13723,7 +13774,7 @@ type StrictServerInterface interface {
 	// AuthLogin Initiate Google OAuth2 login flow
 	// (GET /auth/login)
 	AuthLogin(ctx context.Context, request AuthLoginRequestObject) (AuthLoginResponseObject, error)
-	// AuthLogout Logout (clears session cookie)
+	// AuthLogout End the session (revokes it and clears the session cookie)
 	// (POST /auth/logout)
 	AuthLogout(ctx context.Context, request AuthLogoutRequestObject) (AuthLogoutResponseObject, error)
 	// GetMe Get current authenticated user
@@ -14283,8 +14334,10 @@ func (sh *strictHandler) ListAuditEvents(ctx *gin.Context, params ListAuditEvent
 }
 
 // AuthLogin operation middleware
-func (sh *strictHandler) AuthLogin(ctx *gin.Context) {
+func (sh *strictHandler) AuthLogin(ctx *gin.Context, params AuthLoginParams) {
 	var request AuthLoginRequestObject
+
+	request.Params = params
 
 	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
 		return sh.ssi.AuthLogin(ctx, request.(AuthLoginRequestObject))

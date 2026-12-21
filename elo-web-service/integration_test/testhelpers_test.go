@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -206,10 +207,17 @@ func setupRouterWithTesera(pool *pgxpool.Pool, teseraBaseURL string) *gin.Engine
 func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	cfg.Config.CookieJwtSecret = testJWTSecret
+	cfg.Config.CookieName = "elo-web-service-token"
 	cfg.Config.CookieTtlSeconds = 3600
 	cfg.Config.FrontendUri = "http://localhost:3000"
 
 	r := gin.New()
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     mainapi.AllowedOrigins(),
+		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type"},
+		AllowCredentials: true,
+	}))
 	var bggClient *bgg.Client
 	if bggBaseURL != "" {
 		bggClient = bgg.NewClient(bggBaseURL, "test-token")
@@ -315,6 +323,8 @@ func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string
 	// Auth /me: raw gin handlers on the oauth2 handler, mirroring main.go.
 	r.GET("/auth/me", o.DeserializeUser(), o.GetMe)
 	r.PATCH("/auth/me", o.DeserializeUser(), o.PatchMe)
+	r.POST("/auth/logout", o.LogoutUser)
+	r.GET("/auth/login", o.Login)
 	// Markets: needed by the outcome-id idcodec roundtrip test (bet placement
 	// and the resolved-market outcome id).
 	r.GET("/markets", strictWrapper.ListMarkets)
@@ -633,11 +643,26 @@ func createTestUserWithID(t *testing.T, pool *pgxpool.Pool, allowEditing bool) (
 	}); err != nil {
 		t.Fatalf("create test user: %v", err)
 	}
-	token, err = apioauth2.CreateJwt(time.Hour, userID, testJWTSecret)
+	token = sessionToken(t, pool, userID)
+	return token, userID
+}
+
+// sessionToken signs a session token for userID backed by a real
+// auth_sessions row, as the OAuth callback issues (ADR-42).
+func sessionToken(t *testing.T, pool *pgxpool.Pool, userID string) string {
+	// The token is signed with the configured secret, which setupRouter sets
+	// later when a test creates its user first.
+	cfg.Config.CookieJwtSecret = testJWTSecret
+	t.Helper()
+	sessionID := idpkg.New()
+	if err := db.New(pool).CreateAuthSession(context.Background(), db.CreateAuthSessionParams{ID: sessionID, UserID: idpkg.ID(userID)}); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	token, err := apioauth2.CreateJwt(time.Hour, userID, sessionID)
 	if err != nil {
 		t.Fatalf("create JWT: %v", err)
 	}
-	return token, userID
+	return token
 }
 
 // shortOf encodes a canonical uuid to the short Base58 form the API boundary

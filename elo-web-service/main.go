@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"net/url"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -66,7 +65,7 @@ func main() {
 	router.Use(api.JSONRecovery())
 
 	router.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{getDomainWithScheme(cfg.Config.FrontendUri)},
+		AllowOrigins:     api.AllowedOrigins(),
 		AllowMethods:     []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type"},
 		AllowCredentials: true,
@@ -304,13 +303,4 @@ func initDbConnectionPool() *pgxpool.Pool {
 	}
 
 	return pool
-}
-
-func getDomainWithScheme(uri string) string {
-	u, err := url.Parse(uri)
-	origin := uri
-	if err == nil && u.Scheme != "" && u.Host != "" {
-		origin = u.Scheme + "://" + u.Host
-	}
-	return origin
 }

@@ -29,7 +29,7 @@ pkgs.testers.nixosTest {
         secrets-env-file = pkgs.writeText "secrets.env" ''
           ELO_WEB_SERVICE_OAUTH2_CLIENT_ID=1111111111111111111111111
           ELO_WEB_SERVICE_OAUTH2_CLIENT_SECRET=2222
-          ELO_WEB_SERVICE_COOKIE_JWT_SECRET=3333
+          ELO_WEB_SERVICE_COOKIE_JWT_SECRET=nix-vm-test-jwt-secret-0123456789abcdef
         '';
       };
     };

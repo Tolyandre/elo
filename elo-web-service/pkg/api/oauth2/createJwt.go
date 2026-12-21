@@ -5,21 +5,32 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	cfg "github.com/tolyandre/elo-web-service/pkg/configuration"
+	"github.com/tolyandre/elo-web-service/pkg/id"
 )
 
-func CreateJwt(ttl time.Duration, userID string, secretJWTKey string) (string, error) {
-	token := jwt.New(jwt.SigningMethodHS256)
+// SessionClaims is what the auth middleware reads from a session JWT: the user
+// ("sub"), the auth_sessions row the token belongs to ("sid", ADR-42) and the
+// expiry. SessionID is empty for a token issued before sessions existed.
+type SessionClaims struct {
+	UserID    string
+	SessionID string
+	Expiry    time.Time
+}
 
+// CreateJwt signs a session token for a login: "sub" is the user, "sid" the
+// auth_sessions row.
+func CreateJwt(ttl time.Duration, userID string, sessionID id.ID) (string, error) {
 	now := time.Now().UTC()
-	claims := token.Claims.(jwt.MapClaims)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": userID,
+		"sid": string(sessionID),
+		"exp": now.Add(ttl).Unix(),
+		"iat": now.Unix(),
+		"nbf": now.Unix(),
+	})
 
-	claims["sub"] = userID
-	claims["exp"] = now.Add(ttl).Unix()
-	claims["iat"] = now.Unix()
-	claims["nbf"] = now.Unix()
-
-	tokenString, err := token.SignedString([]byte(secretJWTKey))
-
+	tokenString, err := token.SignedString([]byte(cfg.Config.CookieJwtSecret))
 	if err != nil {
 		return "", fmt.Errorf("generating JWT Token failed: %w", err)
 	}
@@ -27,23 +38,32 @@ func CreateJwt(ttl time.Duration, userID string, secretJWTKey string) (string, e
 	return tokenString, nil
 }
 
-func ValidateToken(token string, signedJWTKey string) (string, time.Time, error) {
+// ValidateToken verifies a session JWT's signature and time window and returns
+// its claims.
+func ValidateToken(token string) (*SessionClaims, error) {
 	tok, err := jwt.Parse(token, func(jwtToken *jwt.Token) (interface{}, error) {
 		if _, ok := jwtToken.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected method: %s", jwtToken.Header["alg"])
 		}
-
-		return []byte(signedJWTKey), nil
+		return []byte(cfg.Config.CookieJwtSecret), nil
 	})
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("invalidate token: %w", err)
+		return nil, fmt.Errorf("invalidate token: %w", err)
 	}
 
 	claims, ok := tok.Claims.(jwt.MapClaims)
 	if !ok || !tok.Valid {
-		return "", time.Time{}, fmt.Errorf("invalid token claim")
+		return nil, fmt.Errorf("invalid token claim")
 	}
 
-	expiry := time.Unix(int64(claims["exp"].(float64)), 0)
-	return fmt.Sprintf("%v", claims["sub"]), expiry, nil
+	sub, _ := claims["sub"].(string)
+	if sub == "" {
+		return nil, fmt.Errorf("invalid token claim: missing sub")
+	}
+	exp, err := claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return nil, fmt.Errorf("invalid token claim: missing exp")
+	}
+	sid, _ := claims["sid"].(string)
+	return &SessionClaims{UserID: sub, SessionID: sid, Expiry: exp.Time}, nil
 }

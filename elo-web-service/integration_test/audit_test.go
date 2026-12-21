@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	apioauth2 "github.com/tolyandre/elo-web-service/pkg/api/oauth2"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
 )
@@ -36,10 +35,7 @@ func createNamedTestUser(t *testing.T, pool *pgxpool.Pool, googleID, name string
 	if err != nil {
 		t.Fatalf("create test user: %v", err)
 	}
-	token, err := apioauth2.CreateJwt(time.Hour, string(userID), testJWTSecret)
-	if err != nil {
-		t.Fatalf("create JWT: %v", err)
-	}
+	token := sessionToken(t, pool, string(userID))
 	return token
 }
 

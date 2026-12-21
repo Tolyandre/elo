@@ -207,7 +207,7 @@ The `secrets-env-file` must contain:
 ```env
 ELO_WEB_SERVICE_OAUTH2_CLIENT_ID=<Google OAuth2 client ID>
 ELO_WEB_SERVICE_OAUTH2_CLIENT_SECRET=<Google OAuth2 client secret>
-ELO_WEB_SERVICE_COOKIE_JWT_SECRET=<random secret for JWT signing>
+ELO_WEB_SERVICE_COOKIE_JWT_SECRET=<random secret for JWT signing, 32+ characters>
 ```
 
 Store it outside the Nix store (e.g. via [sops-nix](https://github.com/Mic92/sops-nix), [agenix](https://github.com/ryantm/agenix), or a manually provisioned file with restricted permissions).
@@ -222,7 +222,7 @@ Store it outside the Nix store (e.g. via [sops-nix](https://github.com/Mic92/sop
 | `config.oauth2_userinfo_uri` | — | Google OAuth2 userinfo endpoint |
 | `config.oauth2_redirect_uri` | — | OAuth2 callback URL |
 | `config.frontend_uri` | — | Frontend origin (CORS + redirects) |
-| `config.cookie_ttl_seconds` | `86400` | Session cookie lifetime |
+| `config.cookie_ttl_seconds` | `86400` | Inactivity limit: a session is renewed while the user is active and ends this long after their last request |
 | `config.postgres.enableLocalDatabase` | `false` | Provision local PostgreSQL |
 | `config.postgres.host` | `"/run/postgresql"` | DB host or Unix socket path |
 | `config.postgres.port` | `5432` | DB port |

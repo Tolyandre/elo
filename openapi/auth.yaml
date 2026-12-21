@@ -5,9 +5,26 @@ AuthLogin:
     operationId: AuthLogin
     tags: [auth]
     summary: Initiate Google OAuth2 login flow
+    description: >-
+      Sets a ten-minute nonce cookie on the API domain, one per login, and
+      redirects to Google with `state=<mirror>|<login id>|<nonce>` asking for
+      the account chooser (`prompt=select_account`). The callback only
+      accepts a state whose nonce it is sent back (ADR-42).
+    parameters:
+      - name: from
+        in: query
+        description: The frontend mirror the login started from; must match `frontend_uri` or an allowed mirror by origin. Defaults to `frontend_uri`.
+        schema:
+          type: string
     responses:
       "302":
         description: Redirect to Google OAuth
+      "400":
+        description: The `from` mirror is not allowed
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
 
 AuthOAuth2Callback:
   get:
@@ -17,8 +34,8 @@ AuthOAuth2Callback:
     description: >-
       Called by the frontend callback page of the mirror Google returned the
       browser to (its own /oauth2-callback). Exchanges the code for tokens —
-      presenting the redirect_uri of the mirror in `state` — and sets the
-      session cookie.
+      presenting the redirect_uri of the mirror in `state` — and creates a
+      session (ADR-42) whose token is set as the session cookie.
     parameters:
       - name: code
         in: query
@@ -26,9 +43,16 @@ AuthOAuth2Callback:
           type: string
       - name: state
         in: query
+        description: The `state` of the login (`<mirror>|<login id>|<nonce>`), relayed as received. Its nonce must match the nonce cookie `/auth/login` set in this browser under that login id.
         schema:
           type: string
     responses:
+      "400":
+        description: Code missing, or the state's nonce does not match the browser's (start the login again)
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
       "200":
         description: Login successful
         content:
@@ -44,7 +68,7 @@ AuthLogout:
   post:
     operationId: AuthLogout
     tags: [auth]
-    summary: Logout (clears session cookie)
+    summary: End the session (revokes it and clears the session cookie)
     responses:
       "200":
         description: Logged out

@@ -1119,7 +1119,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Initiate Google OAuth2 login flow */
+        /**
+         * Initiate Google OAuth2 login flow
+         * @description Sets a ten-minute nonce cookie on the API domain, one per login, and redirects to Google with `state=<mirror>|<login id>|<nonce>` asking for the account chooser (`prompt=select_account`). The callback only accepts a state whose nonce it is sent back (ADR-42).
+         */
         get: operations["AuthLogin"];
         put?: never;
         post?: never;
@@ -1138,7 +1141,7 @@ export interface paths {
         };
         /**
          * Exchange the Google OAuth2 code for a session cookie
-         * @description Called by the frontend callback page of the mirror Google returned the browser to (its own /oauth2-callback). Exchanges the code for tokens — presenting the redirect_uri of the mirror in `state` — and sets the session cookie.
+         * @description Called by the frontend callback page of the mirror Google returned the browser to (its own /oauth2-callback). Exchanges the code for tokens — presenting the redirect_uri of the mirror in `state` — and creates a session (ADR-42) whose token is set as the session cookie.
          */
         get: operations["AuthOAuth2Callback"];
         put?: never;
@@ -1158,7 +1161,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout (clears session cookie) */
+        /** End the session (revokes it and clears the session cookie) */
         post: operations["AuthLogout"];
         delete?: never;
         options?: never;
@@ -7302,7 +7305,10 @@ export interface operations {
     };
     AuthLogin: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The frontend mirror the login started from; must match `frontend_uri` or an allowed mirror by origin. Defaults to `frontend_uri`. */
+                from?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7316,12 +7322,22 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The `from` mirror is not allowed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     AuthOAuth2Callback: {
         parameters: {
             query?: {
                 code?: string;
+                /** @description The `state` of the login (`<mirror>|<login id>|<nonce>`), relayed as received. Its nonce must match the nonce cookie `/auth/login` set in this browser under that login id. */
                 state?: string;
             };
             header?: never;
@@ -7339,6 +7355,15 @@ export interface operations {
                     "application/json": {
                         status: string;
                     };
+                };
+            };
+            /** @description Code missing, or the state's nonce does not match the browser's (start the login again) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

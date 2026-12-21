@@ -11,9 +11,9 @@ import { LoginLink } from '@/components/login-link';
 
 // The OAuth callback page of the mirror Google returned the browser to (its
 // URL is the registered redirect_uri, derived per mirror by the backend —
-// ADR-29). It exchanges the code for the session cookie via the API and stays
-// on this mirror: the cookie is set in the mirror's own first-party context,
-// which is what strict browser cookie protection (Firefox ETP, Opera) keeps.
+// ADR-29). It relays the code and the state to the API, which checks the
+// state's nonce against the cookie its login set (ADR-42) and answers with
+// the session cookie — set on the API domain, cross-site to this mirror.
 export default function Oauth2CallbackClient() {
     const searchParams = useSearchParams();
     const [error, setError] = useState<string | null>(null);

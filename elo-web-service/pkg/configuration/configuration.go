@@ -19,11 +19,13 @@ type Configuration struct {
 	Oauth2UserinfoUri  string `mapstructure:"oauth2_userinfo_uri"`
 	Oauth2Scopes       string `mapstructure:"oauth2_scopes"`
 	CookieJwtSecret    string `mapstructure:"cookie_jwt_secret"`
-	CookieTtlSeconds   int    `mapstructure:"cookie_ttl_seconds"`
-	CookieName         string `mapstructure:"cookie_name"`
-	FrontendUri        string `mapstructure:"frontend_uri"`
-	PostgresDSN        string `mapstructure:"postgres_dsn"`
-	PostgresPassword   string `mapstructure:"postgres_password"`
+	// minted under it keep verifying until they expire or are renewed, so a
+	// rotation logs nobody out. Empty when no rotation is in flight (ADR-42).
+	CookieTtlSeconds int    `mapstructure:"cookie_ttl_seconds"`
+	CookieName       string `mapstructure:"cookie_name"`
+	FrontendUri      string `mapstructure:"frontend_uri"`
+	PostgresDSN      string `mapstructure:"postgres_dsn"`
+	PostgresPassword string `mapstructure:"postgres_password"`
 
 	// AllowedFrontendUris lists every frontend mirror this deployment serves
 	// (frontend_uri included implicitly). Login requests may carry a "from"
@@ -114,6 +116,17 @@ func ReadConfiguration() {
 	if len(missing) > 0 {
 		log.Fatalf("missing required configuration values: %v", missing)
 		os.Exit(1)
+	}
+
+	// HS256 is only as strong as its secret. Under 16 bytes the service refuses
+	// to start (any offline guess cracks it in seconds); under 32 it only warns,
+	// so a deployment with an older shorter secret still boots.
+	if len(Config.CookieJwtSecret) < 16 {
+		log.Fatalf("cookie_jwt_secret must be at least 16 characters")
+		os.Exit(1)
+	}
+	if len(Config.CookieJwtSecret) < 32 {
+		log.Printf("cookie_jwt_secret is shorter than 32 characters; rotate it to a random secret of 32 or more")
 	}
 
 	if Config.CookieTtlSeconds < 60*5 {

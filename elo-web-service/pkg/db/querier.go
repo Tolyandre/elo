@@ -80,6 +80,8 @@ type Querier interface {
 	// source seats).
 	CountUnresolvedSeats(ctx context.Context, slotID id.ID) (int32, error)
 	CreateArena(ctx context.Context, arg CreateArenaParams) (Arena, error)
+	// Sessions (ADR-42): the row a session JWT's "sid" refers to.
+	CreateAuthSession(ctx context.Context, arg CreateAuthSessionParams) error
 	// A new club is a plain group (ADR-36): no tenant.
 	CreateClub(ctx context.Context, arg CreateClubParams) (Club, error)
 	CreateEloSettings(ctx context.Context, arg CreateEloSettingsParams) error
@@ -137,6 +139,7 @@ type Querier interface {
 	// Precalculated stats
 	// ---------------------------------------------------------------------------
 	DeleteArenaStats(ctx context.Context, arenaID id.ID) error
+	DeleteAuthSession(ctx context.Context, argID id.ID) (int64, error)
 	DeleteClub(ctx context.Context, argID id.ID) (Club, error)
 	DeleteEloSettings(ctx context.Context, effectiveDate pgtype.Timestamptz) error
 	DeleteExpiredGameTables(ctx context.Context) error
@@ -152,6 +155,9 @@ type Querier interface {
 	// Cascade invalidation: a slot whose outcome was voided loses its seat rows
 	// and is re-seated from its sources once the upstream replays.
 	DeleteSlotSeats(ctx context.Context, slotID id.ID) error
+	// Removes sessions whose last renewal is older than the token TTL: no token
+	// for them can still validate (ADR-42). Called on login.
+	DeleteStaleAuthSessions(ctx context.Context, lastSeenAt time.Time) (int64, error)
 	// Single delete covering match AND market settlements of «Синие люди»'s main
 	// arena (the settlement sweep's anchor — ADR-36). Other clubs' market rows are
 	// removed by the per-market deletes in UnsettleMarketsFromDate, in each
@@ -205,6 +211,7 @@ type Querier interface {
 	// Row-locked variant used by the recalculation updater: concurrent dirty marks
 	// queue behind the lock and apply after the recalculation commits.
 	GetArenaForUpdate(ctx context.Context, argID id.ID) (GetArenaForUpdateRow, error)
+	GetAuthSession(ctx context.Context, argID id.ID) (AuthSession, error)
 	GetBetsAggregatedByOutcome(ctx context.Context, marketID id.ID) ([]GetBetsAggregatedByOutcomeRow, error)
 	// Per-buy rows (each carries the shares bought and the maker fee charged) used
 	// by share settlement.
@@ -699,6 +706,7 @@ type Querier interface {
 	// Uniqueness guard for tenant create/rename (case-insensitive, mirroring
 	// clubs). @exclude_id skips the tenant being updated; NULL on create.
 	TenantNameExists(ctx context.Context, arg TenantNameExistsParams) (bool, error)
+	TouchAuthSession(ctx context.Context, argID id.ID) error
 	// Restores the pre-settlement status: betting_closed if the betting lock user event
 	// was set, otherwise open. betting_closed_at is intentionally left untouched — it is
 	// a user event and must never be cleared by recalculation.

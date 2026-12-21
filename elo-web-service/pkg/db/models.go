@@ -72,6 +72,13 @@ type AuditLog struct {
 	Details              json.RawMessage `json:"details"`
 }
 
+type AuthSession struct {
+	ID         id.ID     `json:"id"`
+	UserID     id.ID     `json:"user_id"`
+	CreatedAt  time.Time `json:"created_at"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
 type Bet struct {
 	ID       id.ID              `json:"id"`
 	MarketID id.ID              `json:"market_id"`
