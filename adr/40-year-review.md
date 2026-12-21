@@ -101,12 +101,12 @@ the total and the tag stats and never toward a score-based stat.
 
 The review is computed on request and stored in `year_review_cache`, one row
 per `(tenant_id, player_id, year)`. The computation itself is pure
-(`pkg/elo/year_review_calc.go`): one statement loads the year's feed rows,
-`computeYearReview` reduces them; no database, table-driven unit tests.
+(`pkg/yearreview/year_review_calc.go`): one statement loads the year's feed rows,
+`ComputeYearReview` reduces them; no database, table-driven unit tests.
 
 A row is valid only while its `version` equals `year_review_cache_state`'s
 counter. **Every write that can change a review's inputs calls
-`bumpYearReviewVersion` inside its own transaction**, which makes every stored
+`BumpYearReviewVersion` inside its own transaction**, which makes every stored
 row stale at once:
 
 - `MatchService.AddMatch` and `UpdateMatch`;

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // Marks and drains
@@ -176,7 +177,7 @@ func (s *ArenaService) RecalculateAllArenas(ctx context.Context) ([]ArenaUpdateR
 	}
 
 	for _, a := range arenas {
-		err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+		err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 			if err := q.MarkArenasStaleFull(ctx, []id.ID{a.ID}); err != nil {
 				return fmt.Errorf("mark stale: %w", err)
 			}
@@ -189,7 +190,7 @@ func (s *ArenaService) RecalculateAllArenas(ctx context.Context) ([]ArenaUpdateR
 	}
 
 	if s.Sweep != nil {
-		err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+		err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 			return s.Sweep.RecalculateSettlementsWithinTx(ctx, q, time.Time{})
 		})
 		if err != nil {
@@ -232,9 +233,9 @@ func (s *ArenaService) ScheduleNextUpdate(ctx context.Context) {
 				continue
 			}
 			if changed && s.Hub != nil {
-				s.Hub.PublishSignal(TopicData, "matches-changed")
-				s.Hub.PublishSignal(TopicData, "players-changed")
-				s.Hub.PublishSignal(TopicData, "arenas-changed")
+				s.Hub.PublishSignal(realtime.TopicData, "matches-changed")
+				s.Hub.PublishSignal(realtime.TopicData, "players-changed")
+				s.Hub.PublishSignal(realtime.TopicData, "arenas-changed")
 			}
 		}
 	}
@@ -263,7 +264,7 @@ func (s *ArenaService) updateDueArenasOwnTxs(ctx context.Context, due time.Time)
 		if err != nil {
 			return changed, err
 		}
-		err = runInTx(ctx, s.Pool, func(q *db.Queries) error {
+		err = RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 			return s.drainArenaWithinTx(ctx, q, arena)
 		})
 		if err != nil {

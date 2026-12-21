@@ -38,7 +38,10 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 	"github.com/tolyandre/elo-web-service/pkg/tesera"
+	"github.com/tolyandre/elo-web-service/pkg/tournament"
 )
 
 const testJWTSecret = "integration-test-jwt-secret"
@@ -100,9 +103,9 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "connect for boot replay: %v\n", err)
 			os.Exit(1)
 		}
-		arenaSvc := elo.NewArenaService(bootPool, elo.NewHub())
-		marketSvc := elo.NewMarketService(bootPool)
-		tournamentSvc := elo.NewTournamentService(bootPool, arenaSvc, marketSvc)
+		arenaSvc := elo.NewArenaService(bootPool, realtime.NewHub())
+		marketSvc := market.NewMarketService(bootPool)
+		tournamentSvc := tournament.NewTournamentService(bootPool, arenaSvc, marketSvc)
 		matchSvc := elo.NewMatchService(bootPool, marketSvc, arenaSvc, tournamentSvc)
 		arenaSvc.Sweep = matchSvc
 		if err := arenaSvc.ReplayStaleArenas(ctx); err != nil {
@@ -354,7 +357,7 @@ func newID(t *testing.T) idpkg.ID {
 // joinGuarantee adds a zero-fee guarantor wager of the market's full L —
 // reproducing the pre-ADR-20 default liquidity b = L/ln(n). The player's bet
 // limit must cover the risk (guarantor exposure is reserved since ADR-20).
-func joinGuarantee(ctx context.Context, t *testing.T, svc elo.IMarketService, marketID, playerID idpkg.ID) {
+func joinGuarantee(ctx context.Context, t *testing.T, svc market.IMarketService, marketID, playerID idpkg.ID) {
 	t.Helper()
 	if _, err := svc.JoinAsGuarantee(ctx, newID(t), marketID, playerID, 16, 0); err != nil {
 		t.Fatalf("JoinAsGuarantee(%s): %v", playerID, err)
@@ -437,7 +440,7 @@ func matchDate(daysBack, minute int) string {
 // marketOutcomeID returns the market's outcome row id of the given kind — the
 // identifier bets and resolution reference. For kind "player" the target
 // player's outcome is returned.
-func marketOutcomeID(t *testing.T, ctx context.Context, svc *elo.MarketService, marketID idpkg.ID, kind string, playerID idpkg.ID) idpkg.ID {
+func marketOutcomeID(t *testing.T, ctx context.Context, svc *market.MarketService, marketID idpkg.ID, kind string, playerID idpkg.ID) idpkg.ID {
 	t.Helper()
 	outcomes, err := svc.Queries.ListMarketOutcomesWithPools(ctx, marketID)
 	if err != nil {
@@ -463,14 +466,14 @@ func marketOutcomeID(t *testing.T, ctx context.Context, svc *elo.MarketService, 
 // market's live probability of that outcome as expectedProbability — mirroring
 // what the UI sends for the probability it displays. The PlaceBetOutcome is
 // returned so callers can assert the charged cost.
-func placeBetAtCurrentPrice(ctx context.Context, t *testing.T, svc *elo.MarketService, marketID idpkg.ID, playerID idpkg.ID, outcomeID idpkg.ID, shares float64) (elo.PlaceBetOutcome, error) {
+func placeBetAtCurrentPrice(ctx context.Context, t *testing.T, svc *market.MarketService, marketID idpkg.ID, playerID idpkg.ID, outcomeID idpkg.ID, shares float64) (market.PlaceBetOutcome, error) {
 	t.Helper()
 	price := liveProbability(t, ctx, svc, marketID, outcomeID)
 	return svc.PlaceBet(ctx, newID(t), marketID, playerID, outcomeID, shares, price)
 }
 
 // liveProbability returns the outcome's current LMSR probability.
-func liveProbability(t *testing.T, ctx context.Context, svc *elo.MarketService, marketID, outcomeID idpkg.ID) float64 {
+func liveProbability(t *testing.T, ctx context.Context, svc *market.MarketService, marketID, outcomeID idpkg.ID) float64 {
 	t.Helper()
 	m, err := svc.Queries.GetMarket(ctx, marketID)
 	if err != nil {
@@ -487,7 +490,7 @@ func liveProbability(t *testing.T, ctx context.Context, svc *elo.MarketService, 
 	price := -1.0
 	for i, o := range outcomes {
 		if o.ID == outcomeID {
-			price = elo.MarginalProbabilitiesN(q, m.LiquidityB)[i]
+			price = market.MarginalProbabilitiesN(q, m.LiquidityB)[i]
 		}
 	}
 	if price < 0 {
@@ -497,7 +500,7 @@ func liveProbability(t *testing.T, ctx context.Context, svc *elo.MarketService, 
 }
 
 // liveProbabilities returns the market's current per-outcome probabilities.
-func liveProbabilities(t *testing.T, svc *elo.MarketService, marketID idpkg.ID) map[idpkg.ID]float64 {
+func liveProbabilities(t *testing.T, svc *market.MarketService, marketID idpkg.ID) map[idpkg.ID]float64 {
 	t.Helper()
 	m, err := svc.Queries.GetMarket(context.Background(), marketID)
 	if err != nil {
@@ -511,7 +514,7 @@ func liveProbabilities(t *testing.T, svc *elo.MarketService, marketID idpkg.ID) 
 	for i, o := range outcomes {
 		q[i] = o.Q
 	}
-	probs := elo.MarginalProbabilitiesN(q, m.LiquidityB)
+	probs := market.MarginalProbabilitiesN(q, m.LiquidityB)
 	out := make(map[idpkg.ID]float64, len(outcomes))
 	for i, o := range outcomes {
 		out[o.ID] = probs[i]
@@ -783,17 +786,17 @@ func guarantorRoleDelta(t *testing.T, pool *pgxpool.Pool, marketID, playerID idp
 // sweep is wired here exactly as in production.
 func newArenaService(pool *pgxpool.Pool) *elo.ArenaService {
 	arenaSvc := elo.NewArenaService(pool, nil)
-	arenaSvc.Sweep = elo.NewMatchService(pool, elo.NewMarketService(pool), arenaSvc,
-		elo.NewTournamentService(pool, arenaSvc, elo.NewMarketService(pool)))
+	arenaSvc.Sweep = elo.NewMatchService(pool, market.NewMarketService(pool), arenaSvc,
+		tournament.NewTournamentService(pool, arenaSvc, market.NewMarketService(pool)))
 	return arenaSvc
 }
 
 func newMatchService(pool *pgxpool.Pool) elo.IMatchService {
 	arenaSvc := elo.NewArenaService(pool, nil)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 	// The market service is shared (as in api.New): the tournament service's
 	// tournament-winner hooks settle through the same settlement path.
-	matchSvc := elo.NewMatchService(pool, marketSvc, arenaSvc, elo.NewTournamentService(pool, arenaSvc, marketSvc))
+	matchSvc := elo.NewMatchService(pool, marketSvc, arenaSvc, tournament.NewTournamentService(pool, arenaSvc, marketSvc))
 	arenaSvc.Sweep = matchSvc
 	return matchSvc
 }
@@ -864,10 +867,10 @@ const vkiClubUUID = "00000000-0000-0000-0000-000000000002"
 
 var vkiClubID = idpkg.ID(vkiClubUUID)
 
-func newTournamentService(pool *pgxpool.Pool) *elo.TournamentService {
+func newTournamentService(pool *pgxpool.Pool) *tournament.TournamentService {
 	arenaSvc := newArenaService(pool)
-	marketSvc := elo.NewMarketService(pool)
-	return elo.NewTournamentService(pool, arenaSvc, marketSvc)
+	marketSvc := market.NewMarketService(pool)
+	return tournament.NewTournamentService(pool, arenaSvc, marketSvc)
 }
 
 // mustID parses a wire-form id, failing the test on garbage.

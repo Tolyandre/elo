@@ -12,6 +12,7 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // gameModeJSON is the /games/{id} response envelope.
@@ -374,15 +375,15 @@ func TestGameMode_MarketAndTournamentExclusion(t *testing.T) {
 	other := createTestPlayer(t, pool, "РыночДруг")
 
 	// A match_winner market: the target wins on the mixed game.
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Hour),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{target},
 			AllowOtherPlayers: true,
 			GameIDs:           []idpkg.ID{mixed},

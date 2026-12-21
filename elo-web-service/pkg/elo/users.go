@@ -83,7 +83,7 @@ func (s *UserService) GetUserByID(ctx context.Context, userID id.ID) (*db.User, 
 }
 
 func (s *UserService) CreateOrUpdateGoogleUser(ctx context.Context, googleOauthUserId string, googleOauthUserName string) (id.ID, error) {
-	return runInTxResult(ctx, s.Pool, func(q *db.Queries) (id.ID, error) {
+	return RunInTxResult(ctx, s.Pool, func(q *db.Queries) (id.ID, error) {
 		user, err := q.GetUserByGoogleOAuthUserID(ctx, googleOauthUserId)
 
 		if db.IsNoRows(err) {
@@ -112,7 +112,7 @@ func (s *UserService) CreateOrUpdateGoogleUser(ctx context.Context, googleOauthU
 }
 
 func (s *UserService) AllowEditing(ctx context.Context, actor, userID id.ID, allow bool) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetUser(ctx, userID)
 		if err != nil {
 			return err
@@ -126,7 +126,7 @@ func (s *UserService) AllowEditing(ctx context.Context, actor, userID id.ID, all
 		}); err != nil {
 			return err
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityUser, audit.ActionUpdated, userID,
+		return RecordAuditEvent(ctx, q, actor, audit.EntityUser, audit.ActionUpdated, userID,
 			audit.KindUserUpdate, audit.NewUserUpdateDetails(old.AllowEditing, allow))
 	})
 }

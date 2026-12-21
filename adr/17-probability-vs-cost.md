@@ -65,4 +65,4 @@ together — the ADR-11 precedent).
 - The client keeps a second copy of the LMSR cost math (alongside
   `sharesForAmount`); acceptable while the AMM is this small, and both copies
   are pinned by cross-checked tests (`market-buy.test.ts`,
-  `pkg/elo/amm_test.go`).
+  `pkg/market/amm_test.go`).

@@ -10,6 +10,8 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/tenant"
 )
 
 // TestAddMatch_PlayerRatingsCreated verifies that adding a match creates global arena settlement rows
@@ -104,7 +106,7 @@ func TestUpdateMatch_RejectsDateChangeWhenBetPrecedes(t *testing.T) {
 	tPast := now.Add(-30 * time.Minute) // target date for M2 (before bets placed at ~now)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// 1. Warm-up match: gives players a bet limit of K/(1+1) ≈ 16.
 	_, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, tWarmup, newMatchOpts(t))
@@ -113,14 +115,14 @@ func TestUpdateMatch_RejectsDateChangeWhenBetPrecedes(t *testing.T) {
 	}
 
 	// 2. Market covering the upcoming game (starts in past, covers tFuture).
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   now.Add(-time.Hour),
 		ClosesAt:   now.Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -149,7 +151,7 @@ func TestUpdateMatch_RejectsDateChangeWhenBetPrecedes(t *testing.T) {
 
 	// 5. Move M2 to tPast (now-30min). This makes resolved_at = now-30min < placed_at (≈now).
 	// Bets fall in [now-30min, now+2h) → conflict must be returned.
-	_, err = matchSvc.UpdateMatch(ctx, elo.BlueMenTenantID, m2.ID, gameID, map[idpkg.ID]float64{playerA: 10, playerB: 2}, tPast, elo.UpdateMatchOpts{})
+	_, err = matchSvc.UpdateMatch(ctx, tenant.BlueMenTenantID, m2.ID, gameID, map[idpkg.ID]float64{playerA: 10, playerB: 2}, tPast, elo.UpdateMatchOpts{})
 	if err == nil {
 		t.Fatal("UpdateMatch: expected error, got nil")
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // Phase 5 of ADR-36: the tenant's main-arena settings are edited through the
@@ -238,15 +239,15 @@ func TestPhase5_BetLimitFollowsTenantArena(t *testing.T) {
 	outsider := createBareTestPlayer(t, pool, "Ставочник-гость")
 	addClubMember(t, router, admin, clubA.String(), member)
 
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID:         newID(t),
 		TenantID:   tenantID,
 		MarketType: "match_winner",
 		StartsAt:   time.Now(),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  createTestAdmin(t, pool),
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{member, outsider},
 			AllowOtherPlayers: true,
 		},

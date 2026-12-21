@@ -25,7 +25,7 @@ func (s *ArenaService) ListArenasByKind(ctx context.Context, kind string) ([]Are
 }
 
 func (s *ArenaService) listArenas(ctx context.Context, kind *string) ([]ArenaWithCount, error) {
-	rows, err := s.Queries.ListArenas(ctx, ptrText(kind))
+	rows, err := s.Queries.ListArenas(ctx, PtrText(kind))
 	if err != nil {
 		return nil, fmt.Errorf("list arenas: %w", err)
 	}
@@ -100,13 +100,13 @@ func (s *ArenaService) GetArenaByTenant(ctx context.Context, tenantID id.ID) (Ar
 	if err != nil {
 		return Arena{}, fmt.Errorf("get arena for tenant %s: %w", tenantID, err)
 	}
-	return arenaFromGetArenaByTenantRow(r)
+	return ArenaFromGetArenaByTenantRow(r)
 }
 
-// arenaFromGetArenaByTenantRow converts GetArenaByTenantRow — the same 16-column
+// ArenaFromGetArenaByTenantRow converts GetArenaByTenantRow — the same 16-column
 // projection as GetArena, so the row struct is field-identical by
 // construction (arena_rows_test.go keeps the shared list).
-func arenaFromGetArenaByTenantRow(r db.GetArenaByTenantRow) (Arena, error) {
+func ArenaFromGetArenaByTenantRow(r db.GetArenaByTenantRow) (Arena, error) {
 	return arenaFromParts(r.ID, r.Name, r.Settings, r.SettingsSchemaVersion,
 		r.GameID, r.TournamentID, r.TenantID, r.Camp, r.StartsAt, r.EndsAt, r.RecalcFrom, r.StaleAt,
 		r.DateFrom, r.DateTo, r.FilterGameIds, r.FilterTagIds)
@@ -134,7 +134,7 @@ func (s *ArenaService) GetArenaPlayers(ctx context.Context, arenaID id.ID) ([]Ar
 
 	players := make([]ArenaPlayer, 0, len(rows))
 	for _, r := range rows {
-		league := textPtr(r.League)
+		league := TextPtr(r.League)
 		p := ArenaPlayer{
 			ID: r.PlayerID, Name: r.PlayerName,
 			Rating: float64Or(r.RatingAfter, arena.Settings.StartingRating), League: league,
@@ -173,7 +173,7 @@ func (s *ArenaService) GetArenaPlayersAt(ctx context.Context, arenaID id.ID, at 
 
 	players := make([]ArenaPlayer, 0, len(rows))
 	for _, r := range rows {
-		league := textPtr(r.League)
+		league := TextPtr(r.League)
 		p := ArenaPlayer{
 			ID: r.PlayerID, Name: r.PlayerName,
 			Rating: float64Or(r.RatingAfter, arena.Settings.StartingRating), League: league,
@@ -273,4 +273,14 @@ func (s *ArenaService) ListArenaFeedEvents(ctx context.Context, arg db.ListArena
 
 func (s *ArenaService) ListFeedMatchesWithPlayers(ctx context.Context, arg db.ListFeedMatchesWithPlayersParams) ([]db.ListFeedMatchesWithPlayersRow, error) {
 	return s.Queries.ListFeedMatchesWithPlayers(ctx, arg)
+}
+
+// MarketArena resolves the arena a market settles into: its owning tenant's
+// main arena (ADR-36).
+func MarketArena(ctx context.Context, q *db.Queries, tenantID id.ID) (Arena, error) {
+	row, err := q.GetArenaByTenant(ctx, &tenantID)
+	if err != nil {
+		return Arena{}, fmt.Errorf("get main arena of tenant %s: %w", tenantID, err)
+	}
+	return ArenaFromGetArenaByTenantRow(row)
 }

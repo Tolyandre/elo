@@ -21,6 +21,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	markets "github.com/tolyandre/elo-web-service/pkg/market" // aliased: these tests hold a db.Market in a local named market
 )
 
 // The fixture year — far enough in the past for the match dates to be stable.
@@ -529,15 +530,15 @@ func TestYearReview_MarketSettlementInvalidatesCache(t *testing.T) {
 
 	// A market the two players bet on, backed by a guarantor (markets are
 	// created without one, ADR-20).
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := markets.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, markets.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   now.Add(-time.Minute),
 		ClosesAt:   now.Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &markets.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{me, other},
 			AllowOtherPlayers: true,
 		},
@@ -562,7 +563,7 @@ func TestYearReview_MarketSettlementInvalidatesCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
-	if err := marketSvc.SettleMarket(ctx, db.New(tx), market.ID, elo.MarketOutcome(outcomeMe), now, nil); err != nil {
+	if err := marketSvc.SettleMarket(ctx, db.New(tx), market.ID, markets.MarketOutcome(outcomeMe), now, nil); err != nil {
 		_ = tx.Rollback(ctx)
 		t.Fatalf("settle the market: %v", err)
 	}

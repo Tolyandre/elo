@@ -40,11 +40,11 @@ func (s *AuditService) ListAuditEvents(ctx context.Context, arg db.ListAuditEven
 	return s.Queries.ListAuditEvents(ctx, arg)
 }
 
-// recordAuditEvent appends one row via q — the *db.Queries of the caller's
+// RecordAuditEvent appends one row via q — the *db.Queries of the caller's
 // transaction, so the event commits (or rolls back) with the audited write.
 // A zero actor writes a NULL actor (system event). details may be nil (no
 // details document).
-func recordAuditEvent(ctx context.Context, q *db.Queries, actor id.ID, entityType, action string, entityID id.ID, detailsKind string, details any) error {
+func RecordAuditEvent(ctx context.Context, q *db.Queries, actor id.ID, entityType, action string, entityID id.ID, detailsKind string, details any) error {
 	params := db.InsertAuditEventParams{
 		ID:         id.New(),
 		EntityType: entityType,

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
-	elo "github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestMarketGuarantees_LiquidityGrowsAndPricesArePreserved walks the voluntary
@@ -31,20 +31,20 @@ func TestMarketGuarantees_LiquidityGrowsAndReprices(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	if _, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, time.Now().Add(-2*time.Hour), newMatchOpts(t)); err != nil {
 		t.Fatalf("warm-up AddMatch: %v", err)
 	}
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -140,20 +140,20 @@ func TestMarketGuarantees_SettlementWithFees(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	if _, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, time.Now().Add(-2*time.Hour), newMatchOpts(t)); err != nil {
 		t.Fatalf("warm-up AddMatch: %v", err)
 	}
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -237,20 +237,20 @@ func TestMarketGuarantees_ReservedRiskBlocksBets(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	if _, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, time.Now().Add(-2*time.Hour), newMatchOpts(t)); err != nil {
 		t.Fatalf("warm-up AddMatch: %v", err)
 	}
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},

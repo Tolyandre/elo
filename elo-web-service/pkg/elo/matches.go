@@ -16,13 +16,13 @@ import (
 type MatchService struct {
 	Queries        *db.Queries
 	Pool           *pgxpool.Pool
-	MarketService  IMarketService
+	MarketService  IMarketSettlement
 	Arenas         *ArenaService
 	Tournaments    ITournamentPlay
 	EventProcessor *EventProcessor
 }
 
-func NewMatchService(pool *pgxpool.Pool, marketService IMarketService, arenas *ArenaService, tournaments ITournamentPlay) IMatchService {
+func NewMatchService(pool *pgxpool.Pool, marketService IMarketSettlement, arenas *ArenaService, tournaments ITournamentPlay) IMatchService {
 	return &MatchService{
 		Queries:        db.New(pool),
 		Pool:           pool,
@@ -266,7 +266,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 		}
 	}
 
-	return runInTxResult(ctx, s.Pool, func(q *db.Queries) (db.Match, error) {
+	return RunInTxResult(ctx, s.Pool, func(q *db.Queries) (db.Match, error) {
 
 		// The path tenant must exist (a 404, not a silent default — ADR-36 phase
 		// 5 retired the fallback). Its row drives the participant rule below.
@@ -287,7 +287,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 		if err != nil {
 			return db.Match{}, fmt.Errorf("get tenant main arena: %w", err)
 		}
-		mainArena, err := arenaFromGetArenaByTenantRow(mainArenaRow)
+		mainArena, err := ArenaFromGetArenaByTenantRow(mainArenaRow)
 		if err != nil {
 			return db.Match{}, err
 		}
@@ -323,7 +323,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 		// never appear in the community it was recorded for. Coop matches are
 		// gated the same way (they are community news even though they settle no
 		// rating, ADR-33).
-		if err := checkTenantParticipantRule(ctx, q, tenant, playerIDsOf(playerScores), ErrMatchMembersOnly, ErrMatchOutsideTenant); err != nil {
+		if err := CheckTenantParticipantRule(ctx, q, tenant, playerIDsOf(playerScores), ErrMatchMembersOnly, ErrMatchOutsideTenant); err != nil {
 			return db.Match{}, err
 		}
 
@@ -366,7 +366,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 		}
 
 		if isNew {
-			if err := recordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityMatch, audit.ActionCreated, createdMatch.ID, "", nil); err != nil {
+			if err := RecordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityMatch, audit.ActionCreated, createdMatch.ID, "", nil); err != nil {
 				return db.Match{}, err
 			}
 		}
@@ -454,7 +454,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 				if err := q.AddArenaMatch(ctx, db.AddArenaMatchParams{ArenaID: c.ID, MatchID: createdMatch.ID}); err != nil {
 					return db.Match{}, fmt.Errorf("link match %s to camp %s: %w", createdMatch.ID, c.ID, err)
 				}
-				if err := recordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityArena, audit.ActionCreated, c.ID,
+				if err := RecordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityArena, audit.ActionCreated, c.ID,
 					audit.KindCampLink, audit.NewCampLinkDetails(audit.CampLinkAttach, string(createdMatch.ID))); err != nil {
 					return db.Match{}, err
 				}
@@ -491,7 +491,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 
 		// The year review counts every match mode (ADR-40), coop included, so
 		// its cache is invalidated outside the competitive-only drain above.
-		if err := bumpYearReviewVersion(ctx, q); err != nil {
+		if err := BumpYearReviewVersion(ctx, q); err != nil {
 			return db.Match{}, err
 		}
 
@@ -511,7 +511,7 @@ func (s *MatchService) AddMatch(ctx context.Context, tenantID id.ID, gameID id.I
 // when it is &CalculatorUpdate{Kind: nil} they are cleared; otherwise they are
 // replaced with the validated document.
 func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID id.ID, gameID id.ID, playerScores map[id.ID]float64, date time.Time, opts UpdateMatchOpts) (db.Match, error) {
-	return runInTxResult(ctx, s.Pool, func(q *db.Queries) (db.Match, error) {
+	return RunInTxResult(ctx, s.Pool, func(q *db.Queries) (db.Match, error) {
 
 		existingMatch, err := q.GetMatch(ctx, matchID)
 		if err != nil {
@@ -558,7 +558,7 @@ func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID 
 			}
 			return db.Match{}, fmt.Errorf("get tenant: %w", err)
 		}
-		if err := checkTenantParticipantRule(ctx, q, tenant, playerIDsOf(playerScores), ErrMatchMembersOnly, ErrMatchOutsideTenant); err != nil {
+		if err := CheckTenantParticipantRule(ctx, q, tenant, playerIDsOf(playerScores), ErrMatchMembersOnly, ErrMatchOutsideTenant); err != nil {
 			return db.Match{}, err
 		}
 
@@ -721,7 +721,7 @@ func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID 
 		if err := s.Arenas.MarkAndDrainAfterMatchWrite(ctx, q, union, recalcStartDate, BlueMenArenaID); err != nil {
 			return db.Match{}, fmt.Errorf("update arenas after match write: %w", err)
 		}
-		if err := bumpYearReviewVersion(ctx, q); err != nil {
+		if err := BumpYearReviewVersion(ctx, q); err != nil {
 			return db.Match{}, err
 		}
 
@@ -729,13 +729,13 @@ func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID 
 		// no audit row.
 		details := buildMatchUpdateDetails(existingMatch, oldScores, date, gameID, playerScores, calculatorChanged)
 		if !details.IsEmpty() {
-			if err := recordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityMatch, audit.ActionUpdated, matchID, audit.KindMatchUpdate, details); err != nil {
+			if err := RecordAuditEvent(ctx, q, opts.ActorUserID, audit.EntityMatch, audit.ActionUpdated, matchID, audit.KindMatchUpdate, details); err != nil {
 				return db.Match{}, err
 			}
 		}
 
 		// The committed row is what this transaction just wrote; re-read inside
-		// the tx so the caller gets it even though runInTxResult commits after.
+		// the tx so the caller gets it even though RunInTxResult commits after.
 		updatedMatch, err := q.GetMatch(ctx, matchID)
 		if err != nil {
 			return db.Match{}, fmt.Errorf("unable to fetch updated match: %v", matchID)
@@ -747,7 +747,7 @@ func (s *MatchService) UpdateMatch(ctx context.Context, tenantID id.ID, matchID 
 // DeleteMarketAndRecalculate hard-deletes an open market and recalculates Elo
 // from the market's created_at date. Everything runs in a single transaction.
 func (s *MatchService) DeleteMarketAndRecalculate(ctx context.Context, marketID id.ID) error {
-	if err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	if err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		market, err := q.GetMarket(ctx, marketID)
 		if err != nil {
 			return fmt.Errorf("get market: %w", err)
@@ -760,7 +760,7 @@ func (s *MatchService) DeleteMarketAndRecalculate(ctx context.Context, marketID 
 
 		// The market's settlements live in its tenant's main arena (ADR-36);
 		// delete them there before the market row itself is hard-deleted.
-		arena, err := marketArena(ctx, q, market.TenantID)
+		arena, err := MarketArena(ctx, q, market.TenantID)
 		if err != nil {
 			return err
 		}

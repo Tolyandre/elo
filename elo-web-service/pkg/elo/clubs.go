@@ -68,7 +68,7 @@ func (s *ClubService) GetClub(ctx context.Context, clubID id.ID) ([]db.GetClubRo
 
 func (s *ClubService) CreateClub(ctx context.Context, clubID id.ID, name string, actor id.ID) (db.Club, error) {
 	var created db.Club
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// CreateClub conflicts on id (idempotent replay) or on name (a
 		// different club already owns it). Audit only genuinely new rows. A
 		// zero id cannot exist yet — skip the probe and let CreateClub surface
@@ -87,7 +87,7 @@ func (s *ClubService) CreateClub(ctx context.Context, clubID id.ID, name string,
 			return err
 		}
 		if isNew {
-			return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionCreated, clubID, audit.KindEntity, audit.NewEntityDetails(name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionCreated, clubID, audit.KindEntity, audit.NewEntityDetails(name))
 		}
 		return nil
 	})
@@ -96,7 +96,7 @@ func (s *ClubService) CreateClub(ctx context.Context, clubID id.ID, name string,
 
 func (s *ClubService) UpdateClub(ctx context.Context, clubID id.ID, name string, actor id.ID) (db.Club, error) {
 	var updated db.Club
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetClubByID(ctx, clubID)
 		if err != nil {
 			return err
@@ -106,7 +106,7 @@ func (s *ClubService) UpdateClub(ctx context.Context, clubID id.ID, name string,
 			return err
 		}
 		if old.Name != name {
-			return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID, audit.KindClubUpdate, audit.NewClubNameChange(old.Name, name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID, audit.KindClubUpdate, audit.NewClubNameChange(old.Name, name))
 		}
 		return nil
 	})
@@ -119,7 +119,7 @@ func (s *ClubService) UpdateClubIcon(ctx context.Context, clubID id.ID, icon *st
 		iconText = pgtype.Text{String: *icon, Valid: true}
 	}
 	var updated db.Club
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetClubByID(ctx, clubID)
 		if err != nil {
 			return err
@@ -131,8 +131,8 @@ func (s *ClubService) UpdateClubIcon(ctx context.Context, clubID id.ID, icon *st
 		if textEqual(old.Icon, updated.Icon) {
 			return nil
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
-			audit.KindClubUpdate, audit.NewClubIconChange(textPtr(old.Icon), textPtr(updated.Icon)))
+		return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
+			audit.KindClubUpdate, audit.NewClubIconChange(TextPtr(old.Icon), TextPtr(updated.Icon)))
 	})
 	return updated, err
 }
@@ -141,7 +141,7 @@ func (s *ClubService) DeleteClub(ctx context.Context, clubID id.ID, actor id.ID)
 	// DeleteClub returns the deleted row, so the audit event captures the name
 	// without a pre-read.
 	var deleted db.Club
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// A club attached to a tenant is load-bearing: its members' stints
 		// decide the tenant's arena attribution (ADR-36). The FK from
 		// player_club_membership would often stop the delete anyway; this is
@@ -156,7 +156,7 @@ func (s *ClubService) DeleteClub(ctx context.Context, clubID id.ID, actor id.ID)
 		if derr != nil {
 			return derr
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionDeleted, clubID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
+		return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionDeleted, clubID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
 	})
 	return deleted, err
 }
@@ -165,14 +165,14 @@ func (s *ClubService) DeleteClub(ctx context.Context, clubID id.ID, actor id.ID)
 // for the actor (ADR-14). A still-active stint for the same (club, player)
 // makes this a no-op via the partial unique index — no audit row.
 func (s *ClubService) AddMember(ctx context.Context, actor, clubID, playerID id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if _, err := q.AddClubMember(ctx, db.AddClubMemberParams{ClubID: clubID, PlayerID: playerID}); err != nil {
 			if db.IsNoRows(err) {
 				return nil
 			}
 			return err
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
+		return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
 			audit.KindClubUpdate, audit.NewClubMemberChange([]string{string(playerID)}, nil))
 	})
 }
@@ -181,14 +181,14 @@ func (s *ClubService) AddMember(ctx context.Context, actor, clubID, playerID id.
 // log for the actor (ADR-14); removing a player without an active stint is a
 // no-op with no audit row.
 func (s *ClubService) RemoveMember(ctx context.Context, actor, clubID, playerID id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if _, err := q.RemoveClubMember(ctx, db.RemoveClubMemberParams{ClubID: clubID, PlayerID: playerID}); err != nil {
 			if db.IsNoRows(err) {
 				return nil
 			}
 			return err
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
+		return RecordAuditEvent(ctx, q, actor, audit.EntityClub, audit.ActionUpdated, clubID,
 			audit.KindClubUpdate, audit.NewClubMemberChange(nil, []string{string(playerID)}))
 	})
 }

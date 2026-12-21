@@ -54,7 +54,7 @@ type Querier interface {
 	ArenaRatingHistory(ctx context.Context, arg ArenaRatingHistoryParams) ([]ArenaRatingHistoryRow, error)
 	// Invalidates every cached review: a row is served only while its version
 	// equals this counter. Must run inside the transaction of the write that
-	// changes the review's inputs (pkg/elo.bumpYearReviewVersion).
+	// changes the review's inputs (pkg/elo.BumpYearReviewVersion).
 	BumpYearReviewVersion(ctx context.Context) error
 	// Conditional clear: stale_at must still be the mark the recalculation
 	// started from; a re-mark during the run leaves the arena stale (staleness

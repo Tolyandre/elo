@@ -32,7 +32,7 @@ Roles and per-tenant permissions stay out of scope: the single
 
 The well-known tenant **«Синие люди»**
 (`00000000-0000-0000-0000-000000000101`, `BlueMenTenantID` in
-`pkg/elo/tenant_ids.go`) is created by the migration and contains the clubs
+`pkg/tenant/tenant_ids.go`) is created by the migration and contains the clubs
 **«Синие люди»** (`00000000-0000-0000-0000-000000000001`, `BlueMenClubID` in
 `pkg/elo/club_ids.go`) and **«Весёлые карточные игры»**
 (`00000000-0000-0000-0000-000000000002`) — both seeded by migration 061, the

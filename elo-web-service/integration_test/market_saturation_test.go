@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestMarketSaturation_BetsKeepWorking reproduces dev market Cf2zAhhjiGU9n1zyfD2JD:
@@ -38,7 +38,7 @@ func TestMarketSaturation_BetsKeepWorking(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// The buyers need headroom for ~40 reserved elo (the warm-up match alone
 	// grants far less). playerA's limit is set after the warm-up match: its
@@ -46,14 +46,14 @@ func TestMarketSaturation_BetsKeepWorking(t *testing.T) {
 	setBetLimit(t, pool, blueMenTenantID, playerU, 16)
 	setBetLimit(t, pool, blueMenTenantID, guarantor, 16)
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},

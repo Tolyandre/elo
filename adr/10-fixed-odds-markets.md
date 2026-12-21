@@ -23,7 +23,7 @@ share pays **1**. On top of that:
 
 ### Pricing: LMSR (Logarithmic Market Scoring Rule)
 
-A binary-outcome LMSR is the pricing engine (pure math in `pkg/elo/amm.go`):
+A binary-outcome LMSR is the pricing engine (pure math in `pkg/market/amm.go`):
 
 ```
 C(q_yes, q_no) = b · ln(e^(q_yes/b) + e^(q_no/b))      // market cost

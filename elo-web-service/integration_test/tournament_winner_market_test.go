@@ -16,6 +16,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // finalOnlyPlan is the minimal bracket: a single final slot seating all four
@@ -133,16 +134,16 @@ func startWinnersFinalTournament(t *testing.T, pool *pgxpool.Pool, adminToken st
 
 // createTournamentWinnerMarket creates the market on a running tournament and
 // backs it with a sole zero-fee guarantor so it becomes tradable.
-func createTournamentWinnerMarket(t *testing.T, ctx context.Context, pool *pgxpool.Pool, adminID idpkg.ID, tid idpkg.ID, participants []idpkg.ID) (*elo.MarketService, db.Market) {
+func createTournamentWinnerMarket(t *testing.T, ctx context.Context, pool *pgxpool.Pool, adminID idpkg.ID, tid idpkg.ID, participants []idpkg.ID) (*market.MarketService, db.Market) {
 	t.Helper()
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:         blueMenTenantID,
 		ID:               newID(t),
 		MarketType:       "tournament_winner",
 		StartsAt:         time.Now().Add(-time.Minute),
 		CreatedBy:        adminID,
-		TournamentWinner: &elo.TournamentWinnerCreateParams{TournamentID: tid},
+		TournamentWinner: &market.TournamentWinnerCreateParams{TournamentID: tid},
 	})
 	if err != nil {
 		t.Fatalf("CreateMarket(tournament_winner): %v", err)
@@ -675,7 +676,7 @@ func TestTournamentWinnerMarket_CreateValidation(t *testing.T) {
 
 	// The outcomes are exactly the tournament's participants — one "player"
 	// outcome each, no "other".
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 	outcomes, err := marketSvc.Queries.ListMarketOutcomes(ctx, marketID)
 	if err != nil {
 		t.Fatalf("ListMarketOutcomes: %v", err)

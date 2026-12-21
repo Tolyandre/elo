@@ -6,4 +6,4 @@ package elo
 // игры», ...0002, and the plain group «тбонк», ...0003).
 const blueMenClubIDUUID = "00000000-0000-0000-0000-000000000001"
 
-var BlueMenClubID = mustParseID("elo: blue men club id", blueMenClubIDUUID)
+var BlueMenClubID = MustParseID("elo: blue men club id", blueMenClubIDUUID)

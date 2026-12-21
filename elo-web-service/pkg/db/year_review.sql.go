@@ -22,7 +22,7 @@ WHERE id
 
 // Invalidates every cached review: a row is served only while its version
 // equals this counter. Must run inside the transaction of the write that
-// changes the review's inputs (pkg/elo.bumpYearReviewVersion).
+// changes the review's inputs (pkg/elo.BumpYearReviewVersion).
 func (q *Queries) BumpYearReviewVersion(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, bumpYearReviewVersion)
 	return err

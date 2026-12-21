@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 func (s *StrictServer) UpdateArenas(ctx context.Context, _ UpdateArenasRequestObject) (UpdateArenasResponseObject, error) {
@@ -51,7 +52,7 @@ func (s *StrictServer) UpdateArenas(ctx context.Context, _ UpdateArenasRequestOb
 
 	// The replays rewrite every settlement — all connected clients are stale.
 	s.api.broadcastDataChange(true, true)
-	s.api.Hub.PublishSignal(elo.TopicData, "arenas-changed")
+	s.api.Hub.PublishSignal(realtime.TopicData, "arenas-changed")
 
 	return UpdateArenas200JSONResponse{
 		Status: StatusSuccess,

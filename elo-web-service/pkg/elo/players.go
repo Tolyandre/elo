@@ -248,7 +248,7 @@ func (s *PlayerService) GetPlayersWithRank(ctx context.Context, arenaID id.ID, w
 
 func (s *PlayerService) CreatePlayer(ctx context.Context, playerID id.ID, name string, actor id.ID) (db.Player, error) {
 	var created db.Player
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// CreatePlayer upserts on id; an idempotent replay must not emit a
 		// second created event, so audit only genuinely new rows. A zero id
 		// cannot exist yet — skip the probe and let CreatePlayer surface the
@@ -271,7 +271,7 @@ func (s *PlayerService) CreatePlayer(ctx context.Context, playerID id.ID, name s
 			return err
 		}
 		if isNew {
-			return recordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionCreated, playerID, audit.KindEntity, audit.NewEntityDetails(name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionCreated, playerID, audit.KindEntity, audit.NewEntityDetails(name))
 		}
 		return nil
 	})
@@ -289,7 +289,7 @@ func (s *PlayerService) CreatePlayer(ctx context.Context, playerID id.ID, name s
 
 func (s *PlayerService) UpdatePlayer(ctx context.Context, playerID id.ID, name string, actor id.ID) (db.Player, error) {
 	var updated db.Player
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetPlayer(ctx, playerID)
 		if err != nil {
 			return err
@@ -299,7 +299,7 @@ func (s *PlayerService) UpdatePlayer(ctx context.Context, playerID id.ID, name s
 			return err
 		}
 		if old.Name != name {
-			return recordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID, audit.KindPlayerUpdate, audit.NewPlayerUpdateDetails(old.Name, name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID, audit.KindPlayerUpdate, audit.NewPlayerUpdateDetails(old.Name, name))
 		}
 		return nil
 	})
@@ -315,13 +315,13 @@ func (s *PlayerService) DeletePlayer(ctx context.Context, playerID id.ID, actor 
 	// DeletePlayer returns the deleted row, so the audit event captures the
 	// name without a pre-read.
 	var deleted db.Player
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		var derr error
 		deleted, derr = q.DeletePlayer(ctx, playerID)
 		if derr != nil {
 			return derr
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionDeleted, playerID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
+		return RecordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionDeleted, playerID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
 	})
 	return deleted, err
 }
@@ -366,7 +366,7 @@ func (s *PlayerService) ListPlayerGameCollection(ctx context.Context, playerID i
 }
 
 func (s *PlayerService) AddPlayerGame(ctx context.Context, playerID, gameID, actor id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// A duplicate add returns no row: the game is already on the shelf and
 		// the idempotent replay records no audit event.
 		_, err := q.AddPlayerGame(ctx, db.AddPlayerGameParams{PlayerID: playerID, GameID: gameID})
@@ -380,13 +380,13 @@ func (s *PlayerService) AddPlayerGame(ctx context.Context, playerID, gameID, act
 		if err != nil {
 			return err
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID,
+		return RecordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID,
 			audit.KindPlayerCollection, audit.NewPlayerCollectionAdd(string(gameID), game.Name))
 	})
 }
 
 func (s *PlayerService) RemovePlayerGame(ctx context.Context, playerID, gameID, actor id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// A non-member delete deletes no row and records no audit event.
 		_, err := q.RemovePlayerGame(ctx, db.RemovePlayerGameParams{PlayerID: playerID, GameID: gameID})
 		if db.IsNoRows(err) {
@@ -399,7 +399,7 @@ func (s *PlayerService) RemovePlayerGame(ctx context.Context, playerID, gameID, 
 		if err != nil {
 			return err
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID,
+		return RecordAuditEvent(ctx, q, actor, audit.EntityPlayer, audit.ActionUpdated, playerID,
 			audit.KindPlayerCollection, audit.NewPlayerCollectionRemove(string(gameID), game.Name))
 	})
 }

@@ -10,6 +10,8 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	elo "github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // marketParams is the base (non-pointer) type constraint: both Market_Params and
@@ -200,7 +202,7 @@ func buildOutcomes(rows []db.ListMarketOutcomesWithPoolsRow, liquidityB float64)
 	for i, r := range rows {
 		q[i] = r.Q
 	}
-	probabilities := elo.MarginalProbabilitiesN(q, liquidityB)
+	probabilities := market.MarginalProbabilitiesN(q, liquidityB)
 	outcomes := make([]MarketsMarketOutcome, len(rows))
 	for i, r := range rows {
 		outcomes[i] = MarketsMarketOutcome{
@@ -502,7 +504,7 @@ func (s *StrictServer) GetMarket(ctx context.Context, request GetMarketRequestOb
 }
 
 func (s *StrictServer) GetMarketProbabilityHistory(ctx context.Context, request GetMarketProbabilityHistoryRequestObject) (GetMarketProbabilityHistoryResponseObject, error) {
-	points, err := elo.MarketProbabilityHistory(ctx, s.api.MarketQueries, parseIDParam(request.Id))
+	points, err := market.MarketProbabilityHistory(ctx, s.api.MarketQueries, parseIDParam(request.Id))
 	if err != nil {
 		return GetMarketProbabilityHistory404JSONResponse{Status: StatusFail, Message: "market not found"}, nil
 	}
@@ -593,7 +595,7 @@ func (s *StrictServer) enrichMarketDetailForPlayer(ctx context.Context, detail *
 		detail.Reserved = &reserved
 	}
 	if arenaID, err := s.api.TenantService.FeedArena(ctx, tenantID); err == nil {
-		if limit, err := elo.BetLimitForPlayer(ctx, s.api.MarketQueries, arenaID, playerID); err == nil {
+		if limit, err := market.BetLimitForPlayer(ctx, s.api.MarketQueries, arenaID, playerID); err == nil {
 			detail.BetLimit = &limit
 		}
 	}
@@ -623,7 +625,7 @@ func (s *StrictServer) CreateTenantMarket(ctx context.Context, request CreateTen
 		startsAt = *body.StartsAt
 	}
 
-	params := elo.CreateMarketParams{
+	params := market.CreateMarketParams{
 		ID:         id.ID(body.Id),
 		TenantID:   parseIDParam(request.Id),
 		MarketType: string(body.MarketType),
@@ -673,7 +675,7 @@ func (s *StrictServer) CreateTenantMarket(ctx context.Context, request CreateTen
 		if body.GameIds != nil {
 			gameIDs = *body.GameIds
 		}
-		params.MatchWinner = &elo.MatchWinnerCreateParams{
+		params.MatchWinner = &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   targets,
 			AllowOtherPlayers: *body.AllowOtherPlayers,
 			GameIDs:           gameIDs,
@@ -695,7 +697,7 @@ func (s *StrictServer) CreateTenantMarket(ctx context.Context, request CreateTen
 			v := int32(*body.MaxLosses)
 			maxLosses = &v
 		}
-		params.WinStreak = &elo.WinStreakCreateParams{
+		params.WinStreak = &market.WinStreakCreateParams{
 			TargetPlayerID: id.ID(*body.TargetPlayerId),
 			GameIDs:        streakGameIDs,
 			WinsRequired:   int32(*body.WinsRequired),
@@ -748,7 +750,7 @@ func (s *StrictServer) DeleteMarket(ctx context.Context, request DeleteMarketReq
 	}
 
 	// Market deletion also replays ratings, so both lists go stale.
-	s.api.Hub.PublishSignal(elo.TopicLobbyMarkets, "markets-changed")
+	s.api.Hub.PublishSignal(realtime.TopicLobbyMarkets, "markets-changed")
 	s.api.broadcastDataChange(true, true)
 
 	return DeleteMarket200JSONResponse{Status: StatusSuccess, Message: "Market deleted"}, nil

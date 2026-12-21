@@ -96,7 +96,7 @@ func applyCampLinkDiff(ctx context.Context, q *db.Queries, actor id.ID, matchID 
 		if err := q.AddArenaMatch(ctx, db.AddArenaMatchParams{ArenaID: c.ID, MatchID: matchID}); err != nil {
 			return fmt.Errorf("link match %s to camp %s: %w", matchID, c.ID, err)
 		}
-		if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionCreated, c.ID,
+		if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionCreated, c.ID,
 			audit.KindCampLink, audit.NewCampLinkDetails(audit.CampLinkAttach, string(matchID))); err != nil {
 			return err
 		}
@@ -108,7 +108,7 @@ func applyCampLinkDiff(ctx context.Context, q *db.Queries, actor id.ID, matchID 
 		if err := q.DeleteArenaMatch(ctx, db.DeleteArenaMatchParams{ArenaID: c.ID, MatchID: matchID}); err != nil {
 			return fmt.Errorf("unlink match %s from camp %s: %w", matchID, c.ID, err)
 		}
-		if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionDeleted, c.ID,
+		if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionDeleted, c.ID,
 			audit.KindCampLink, audit.NewCampLinkDetails(audit.CampLinkDetach, string(matchID))); err != nil {
 			return err
 		}

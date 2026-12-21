@@ -135,7 +135,7 @@ func (s *ArenaService) replayArenaMatchesWithinTx(ctx context.Context, q *db.Que
 	// peak rating card reads (ADR-40): the cached reviews go with them. A
 	// match write drains through here inside a transaction that bumps anyway;
 	// the background drain does not, and this is what keeps its ratings fresh.
-	if err := bumpYearReviewVersion(ctx, q); err != nil {
+	if err := BumpYearReviewVersion(ctx, q); err != nil {
 		return nil, err
 	}
 
@@ -169,13 +169,13 @@ func diffArenaState(before, after []db.ListLatestArenaStatePerPlayerRow) []Playe
 			PlayerName:   prev.PlayerName,
 			EloBefore:    prev.EloAfter,
 			RatingBefore: prev.RatingAfter,
-			LeagueBefore: textPtr(prev.League),
+			LeagueBefore: TextPtr(prev.League),
 		}
 		if ok {
 			change.PlayerName = next.PlayerName
 			change.EloAfter = next.EloAfter
 			change.RatingAfter = next.RatingAfter
-			change.LeagueAfter = textPtr(next.League)
+			change.LeagueAfter = TextPtr(next.League)
 		}
 		changed = append(changed, change)
 	}

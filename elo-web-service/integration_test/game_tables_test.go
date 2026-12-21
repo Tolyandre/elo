@@ -13,7 +13,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/gametable"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // linkPlayer binds the user's player_id (playerAuth requires it for hosts and
@@ -518,9 +520,9 @@ func TestGameTables_JoinSignalsLobby(t *testing.T) {
 	_, hostUserID := createTestUserWithID(t, pool, true)
 	hostPlayer := createTestPlayer(t, pool, "JlHost")
 
-	hub := elo.NewHub()
-	svc := elo.NewTableService(pool, hub)
-	lobbyCh, cancelLobby := hub.Subscribe(elo.TopicLobbyTables)
+	hub := realtime.NewHub()
+	svc := gametable.NewTableService(pool, hub)
+	lobbyCh, cancelLobby := hub.Subscribe(realtime.TopicLobbyTables)
 	defer cancelLobby()
 
 	state, _ := json.Marshal(map[string]any{

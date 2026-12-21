@@ -26,16 +26,16 @@ func arenaLeaguePriority(league *string, arena Arena) int {
 	return settlement.ArenaLeaguePriority(league, arena.Settings)
 }
 
-// initialArenaLeague returns the league for a player with no prior settlement
+// InitialArenaLeague returns the league for a player with no prior settlement
 // in the arena.
-func initialArenaLeague(arena Arena, s EloSettings) *string {
+func InitialArenaLeague(arena Arena, s EloSettings) *string {
 	return settlement.InitialArenaLeague(arena.Settings, s)
 }
 
-// effectiveArenaLeague accounts for time-based demotion from elite: the
+// EffectiveArenaLeague accounts for time-based demotion from elite: the
 // stored league is set at write time; if the player's recent match counts have
 // dropped below the elite thresholds they are effectively in the base league.
-func effectiveArenaLeague(stored *string, cnt60, cnt180 int, arena Arena) *string {
+func EffectiveArenaLeague(stored *string, cnt60, cnt180 int, arena Arena) *string {
 	return settlement.EffectiveArenaLeague(stored, cnt60, cnt180, arena.Settings)
 }
 
@@ -46,8 +46,8 @@ func displayLeague(stored *string, settled bool, cnt60, cnt180 int, arena Arena,
 	return settlement.DisplayLeague(stored, settled, cnt60, cnt180, arena.Settings, s)
 }
 
-// determineArenaLeague returns the league a player is in AFTER a settlement.
-func determineArenaLeague(prev *string, newRating, newElo float64, count6M, count2M int, arena Arena) *string {
+// DetermineArenaLeague returns the league a player is in AFTER a settlement.
+func DetermineArenaLeague(prev *string, newRating, newElo float64, count6M, count2M int, arena Arena) *string {
 	return settlement.DetermineArenaLeague(prev, newRating, newElo, count6M, count2M, arena.Settings)
 }
 
@@ -112,10 +112,10 @@ func lockAndGetPrevArenaState(
 		})
 		if err != nil {
 			state.Rating[playerID] = arena.Settings.StartingRating
-			state.League[playerID] = initialArenaLeague(arena, s)
+			state.League[playerID] = InitialArenaLeague(arena, s)
 		} else {
 			state.Rating[playerID] = prevRating.Rating
-			state.League[playerID] = textPtr(prevRating.League)
+			state.League[playerID] = TextPtr(prevRating.League)
 		}
 
 		count6M, err := q.CountPlayerMatchesInArenaInPeriod(ctx, db.CountPlayerMatchesInArenaInPeriodParams{
@@ -146,7 +146,7 @@ func lockAndGetPrevArenaState(
 		// the current match).
 		cnt60 := max(state.Count2M[playerID]-1, 0)
 		cnt180 := max(state.Count6M[playerID]-1, 0)
-		state.League[playerID] = effectiveArenaLeague(state.League[playerID], cnt60, cnt180, arena)
+		state.League[playerID] = EffectiveArenaLeague(state.League[playerID], cnt60, cnt180, arena)
 	}
 
 	return state, nil
@@ -170,7 +170,7 @@ func storeArenaMatchSettlements(
 	for _, playerID := range playerIDs {
 		r := results[playerID]
 		if err := q.UpsertArenaSettlementByMatch(ctx, db.UpsertArenaSettlementByMatchParams{
-			ID:           newSettlementID(),
+			ID:           NewSettlementID(),
 			ArenaID:      arena.ID,
 			PlayerID:     playerID,
 			Date:         match.Date,
@@ -181,7 +181,7 @@ func storeArenaMatchSettlements(
 			EloEarned:    r.EloEarned,
 			RatingStaked: r.RatingStaked,
 			RatingEarned: r.RatingEarned,
-			League:       ptrText(r.League),
+			League:       PtrText(r.League),
 		}); err != nil {
 			return fmt.Errorf("unable to upsert arena settlement for player %s: %w", playerID, err)
 		}

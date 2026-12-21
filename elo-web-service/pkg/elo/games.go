@@ -311,15 +311,15 @@ func (s *GameService) GetGameInfo(ctx context.Context, gameID id.ID) (*GameInfo,
 
 func (s *GameService) DeleteGame(ctx context.Context, gameID id.ID, actor id.ID) (*db.Game, error) {
 	// DeleteGame returns the deleted row, so the audit event captures the name
-	// without a pre-read. Atomic with the delete via runInTx (ADR-14).
+	// without a pre-read. Atomic with the delete via RunInTx (ADR-14).
 	var deleted *db.Game
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		g, err := q.DeleteGame(ctx, gameID)
 		if err != nil {
 			return err
 		}
 		deleted = &g
-		return recordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionDeleted, gameID, audit.KindEntity, audit.NewEntityDetails(g.Name))
+		return RecordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionDeleted, gameID, audit.KindEntity, audit.NewEntityDetails(g.Name))
 	})
 	if err != nil {
 		return nil, err
@@ -333,7 +333,7 @@ func (s *GameService) DeleteGame(ctx context.Context, gameID id.ID, actor id.ID)
 func (s *GameService) UpdateGame(ctx context.Context, gameID id.ID, meta GameMetaPatch, actor id.ID) (*db.Game, error) {
 	var updated *db.Game
 	bggChanged := false
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetGameByID(ctx, gameID)
 		if err != nil {
 			return err
@@ -351,9 +351,9 @@ func (s *GameService) UpdateGame(ctx context.Context, gameID id.ID, meta GameMet
 		// three source names written here.
 		g, err := q.UpdateGame(ctx, db.UpdateGameParams{
 			ID:       gameID,
-			NameEn:   pgText(nameEn),
-			NameRu:   pgText(nameRu),
-			Alias:    pgText(alias),
+			NameEn:   PgText(nameEn),
+			NameRu:   PgText(nameRu),
+			Alias:    PgText(alias),
 			BggID:    pgInt4(meta.BggRef),
 			TeseraID: pgInt4(meta.TeseraRef),
 			GameMode: gameMode,
@@ -369,8 +369,8 @@ func (s *GameService) UpdateGame(ctx context.Context, gameID id.ID, meta GameMet
 			bggChanged = true
 			cleared, err := q.UpdateGameBggImages(ctx, db.UpdateGameBggImagesParams{
 				ID:            gameID,
-				ImageUrl:      pgText(""),
-				ImageThumbUrl: pgText(""),
+				ImageUrl:      PgText(""),
+				ImageThumbUrl: PgText(""),
 			})
 			if err != nil {
 				return err
@@ -392,7 +392,7 @@ func (s *GameService) UpdateGame(ctx context.Context, gameID id.ID, meta GameMet
 		}
 		d := buildGameUpdateDetails(old, g)
 		if !d.IsEmpty() {
-			return recordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionUpdated, gameID, audit.KindGameUpdate, d)
+			return RecordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionUpdated, gameID, audit.KindGameUpdate, d)
 		}
 		return nil
 	})
@@ -436,7 +436,7 @@ func (s *GameService) AddGame(ctx context.Context, gameID id.ID, name string, ac
 	}
 
 	var added *db.Game
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// AddGame upserts on id; an idempotent replay must not emit a second
 		// created event, so audit only genuinely new rows. A zero id cannot
 		// exist yet — skip the probe and let AddGame surface the error.
@@ -450,9 +450,9 @@ func (s *GameService) AddGame(ctx context.Context, gameID id.ID, name string, ac
 		}
 		g, err := q.AddGame(ctx, db.AddGameParams{
 			ID:       gameID,
-			NameEn:   pgText(nameEn),
-			NameRu:   pgText(nameRu),
-			Alias:    pgText(alias),
+			NameEn:   PgText(nameEn),
+			NameRu:   PgText(nameRu),
+			Alias:    PgText(alias),
 			BggID:    pgInt4(bgg),
 			TeseraID: pgInt4(teseraRef),
 			GameMode: gameMode,
@@ -467,7 +467,7 @@ func (s *GameService) AddGame(ctx context.Context, gameID id.ID, name string, ac
 			if err := s.Arenas.EnsureGameArena(ctx, q, gameID, name); err != nil {
 				return err
 			}
-			return recordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionCreated, gameID, audit.KindEntity, audit.NewEntityDetails(name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionCreated, gameID, audit.KindEntity, audit.NewEntityDetails(name))
 		}
 		return nil
 	})
@@ -813,12 +813,12 @@ func (s *GameService) RefreshGameArt(ctx context.Context, gameID id.ID, actor id
 // URL actually changed.
 func (s *GameService) applyBggImages(ctx context.Context, gameID id.ID, thing bgg.Thing, actor id.ID) (bool, error) {
 	changed := false
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		current, err := q.GetGameByID(ctx, gameID)
 		if err != nil {
 			return err
 		}
-		imageURL, imageThumbURL := pgText(thing.ImageURL), pgText(thing.ThumbURL)
+		imageURL, imageThumbURL := PgText(thing.ImageURL), PgText(thing.ThumbURL)
 		if _, err := q.UpdateGameBggImages(ctx, db.UpdateGameBggImagesParams{
 			ID:            gameID,
 			ImageUrl:      imageURL,
@@ -835,7 +835,7 @@ func (s *GameService) applyBggImages(ctx context.Context, gameID id.ID, thing bg
 		}
 		if !d.IsEmpty() {
 			changed = true
-			return recordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionUpdated, gameID, audit.KindGameUpdate, d)
+			return RecordAuditEvent(ctx, q, actor, audit.EntityGame, audit.ActionUpdated, gameID, audit.KindGameUpdate, d)
 		}
 		return nil
 	})
@@ -942,7 +942,7 @@ func strChange(from, to string) *audit.ValueChange {
 }
 
 func textChange(from, to pgtype.Text) *audit.ValueChange {
-	return &audit.ValueChange{From: textPtr(from), To: textPtr(to)}
+	return &audit.ValueChange{From: TextPtr(from), To: TextPtr(to)}
 }
 
 // int4Ref reports a nullable int reference for a diff side: an invalid
@@ -976,7 +976,7 @@ func int64Of(i pgtype.Int4) int64 {
 	return int64(i.Int32)
 }
 
-func pgText(s string) pgtype.Text {
+func PgText(s string) pgtype.Text {
 	if s == "" {
 		return pgtype.Text{}
 	}

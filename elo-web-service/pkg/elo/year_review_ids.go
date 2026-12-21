@@ -22,19 +22,19 @@ const (
 
 var (
 	// TagMars tags the Terraforming Mars family — the games of the «Марс» ratio.
-	TagMars = mustParseID("elo: «Марс» tag id", yearReviewTagMarsUUID)
+	TagMars = MustParseID("elo: «Марс» tag id", yearReviewTagMarsUUID)
 	// TagEuro tags the euro games — the «Европеец» share.
-	TagEuro = mustParseID("elo: «Евро» tag id", yearReviewTagEuroUUID)
+	TagEuro = MustParseID("elo: «Евро» tag id", yearReviewTagEuroUUID)
 	// TagTricks tags the trick-taking games — the «Взяточник» share.
-	TagTricks = mustParseID("elo: «Взятки и избавление от карт» tag id", yearReviewTagTricksUUID)
+	TagTricks = MustParseID("elo: «Взятки и избавление от карт» tag id", yearReviewTagTricksUUID)
 	// YearReviewReferencePlayerID is the player the Terraforming Mars ratio is
 	// taken against («N% of this player's matches»).
-	YearReviewReferencePlayerID = mustParseID("elo: year review reference player id", yearReviewReferencePlayerUUID)
+	YearReviewReferencePlayerID = MustParseID("elo: year review reference player id", yearReviewReferencePlayerUUID)
 	// YearReviewStPatrickGameID is the game of the «Славный охотник» stat:
 	// «Охота на змей» (St. Patrick), whose matches finished at exactly 20
 	// points it counts. It needs no delete protection — a game with matches
 	// cannot be deleted.
-	YearReviewStPatrickGameID = mustParseID("elo: «Охота на змей» game id", yearReviewStPatrickGameUUID)
+	YearReviewStPatrickGameID = MustParseID("elo: «Охота на змей» game id", yearReviewStPatrickGameUUID)
 )
 
 // IsProtectedTag reports whether the tag is a well-known row the API refuses

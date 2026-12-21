@@ -5,14 +5,14 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/settlement"
 )
 
-// newSettlementID mints a server-generated UUIDv7 for settlement rows.
+// NewSettlementID mints a server-generated UUIDv7 for settlement rows.
 // Settlement ids are server-generated (ADR-06 §"server-generated ids"): the
 // client never supplies them. The ids are monotonic within the process —
 // id order equals creation order even within one millisecond — which the
 // settlement-ordering queries rely on for the equal-date (date, id) tie-break
 // (ADR-01 §22): a replay must reproduce its own write order, or a later
 // same-date read silently picks an older settlement row.
-func newSettlementID() id.ID {
+func NewSettlementID() id.ID {
 	return id.NewMonotonic()
 }
 

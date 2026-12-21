@@ -25,6 +25,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 const blueMenClubUUID = "00000000-0000-0000-0000-000000000001"
@@ -1061,18 +1062,18 @@ func TestTenants_MarketMembersOnly(t *testing.T) {
 	addClubMember(t, router, admin, clubID.String(), member)
 
 	game := createTestGame(t, pool, "Игра ставок")
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 	// The market targets the member only: under members_only the creation
 	// gate requires member targets (ADR-36 phase 7) — an outsider target is
 	// a 400 (TestMarkets_Create_MembersOnlyTargetMustBeMember pins that).
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID:         newID(t),
 		TenantID:   tenantID,
 		MarketType: "match_winner",
 		StartsAt:   time.Now(),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  createTestAdmin(t, pool),
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{member},
 			AllowOtherPlayers: true,
 			GameIDs:           []idpkg.ID{game},
@@ -1129,15 +1130,15 @@ func TestTenants_MatchMarketsTenantScope(t *testing.T) {
 	addClubMember(t, router, token, clubC.String(), memberC)
 
 	game := createTestGame(t, pool, "Рыночная игра")
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID:         newID(t),
 		TenantID:   tenantA,
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  createTestAdmin(t, pool),
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{memberA, guest},
 			AllowOtherPlayers: true,
 			GameIDs:           []idpkg.ID{game},
@@ -1431,15 +1432,15 @@ func TestTenants_MarketSettlesIntoTenantArena(t *testing.T) {
 	addClubMember(t, router, admin, clubID.String(), member)
 
 	game := createTestGame(t, pool, "Игра рынка")
-	marketSvc := elo.NewMarketService(pool)
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID:         newID(t),
 		TenantID:   tenantID,
 		MarketType: "match_winner",
 		StartsAt:   time.Now(),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  createTestAdmin(t, pool),
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{member},
 			AllowOtherPlayers: true,
 			GameIDs:           []idpkg.ID{game},
@@ -1576,7 +1577,7 @@ func TestTenants_TournamentWinnerMarketInTenantArena(t *testing.T) {
 
 	// Guarantee + bet, then cancel the tournament: the net-zero refund rows
 	// land in the tenant's main arena, not the global one.
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 	setBetLimit(t, pool, tenantID, p1, 100)
 	if _, err := marketSvc.JoinAsGuarantee(ctx, newID(t), marketID, p1, 10, 0); err != nil {
 		t.Fatalf("guarantee: %v", err)
@@ -1672,21 +1673,21 @@ func TestTenants_ClubFeed(t *testing.T) {
 	}
 
 	// Markets: the tenant's own market is in; a «Синие люди» market is not.
-	marketSvc := elo.NewMarketService(pool)
-	_, err = marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketSvc := market.NewMarketService(pool)
+	_, err = marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID: newID(t), TenantID: tenantID, MarketType: "win_streak",
 		StartsAt: time.Now(), ClosesAt: time.Now().Add(24 * time.Hour),
 		CreatedBy: createTestAdmin(t, pool),
-		WinStreak: &elo.WinStreakCreateParams{TargetPlayerID: member, WinsRequired: 3},
+		WinStreak: &market.WinStreakCreateParams{TargetPlayerID: member, WinsRequired: 3},
 	})
 	if err != nil {
 		t.Fatalf("create tenant market: %v", err)
 	}
-	if _, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	if _, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		ID: newID(t), TenantID: blueMenTenantID, MarketType: "win_streak",
 		StartsAt: time.Now(), ClosesAt: time.Now().Add(24 * time.Hour),
 		CreatedBy: createTestAdmin(t, pool),
-		WinStreak: &elo.WinStreakCreateParams{TargetPlayerID: member, WinsRequired: 3},
+		WinStreak: &market.WinStreakCreateParams{TargetPlayerID: member, WinsRequired: 3},
 	}); err != nil {
 		t.Fatalf("create blue market: %v", err)
 	}

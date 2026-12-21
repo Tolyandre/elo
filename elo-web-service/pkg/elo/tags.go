@@ -60,7 +60,7 @@ func (s *TagService) ListTags(ctx context.Context) ([]TagWithUsage, error) {
 
 func (s *TagService) CreateTag(ctx context.Context, tagID id.ID, name string, actor id.ID) (db.Tag, error) {
 	var created db.Tag
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		// CreateTag conflicts on id (idempotent replay) or on name (a different
 		// tag already owns it). Audit only genuinely new rows. A zero id cannot
 		// exist yet — skip the probe and let CreateTag surface the error.
@@ -78,7 +78,7 @@ func (s *TagService) CreateTag(ctx context.Context, tagID id.ID, name string, ac
 			return err
 		}
 		if isNew {
-			return recordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionCreated, tagID, audit.KindEntity, audit.NewEntityDetails(name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionCreated, tagID, audit.KindEntity, audit.NewEntityDetails(name))
 		}
 		return nil
 	})
@@ -87,7 +87,7 @@ func (s *TagService) CreateTag(ctx context.Context, tagID id.ID, name string, ac
 
 func (s *TagService) UpdateTagName(ctx context.Context, tagID id.ID, name string, actor id.ID) (TagWithUsage, error) {
 	var updated TagWithUsage
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		old, err := q.GetTagByID(ctx, tagID)
 		if err != nil {
 			return err
@@ -102,7 +102,7 @@ func (s *TagService) UpdateTagName(ctx context.Context, tagID id.ID, name string
 		}
 		updated = TagWithUsage{Id: t.ID, Name: t.Name, GameCount: int(count)}
 		if old.Name != name {
-			return recordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionUpdated, tagID, audit.KindTagUpdate, audit.NewTagUpdateDetails(old.Name, name))
+			return RecordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionUpdated, tagID, audit.KindTagUpdate, audit.NewTagUpdateDetails(old.Name, name))
 		}
 		return nil
 	})
@@ -118,13 +118,13 @@ func (s *TagService) DeleteTag(ctx context.Context, tagID id.ID, actor id.ID) (d
 	// DeleteTag returns the deleted row, so the audit event captures the name
 	// without a pre-read. The join rows go with it via ON DELETE CASCADE.
 	var deleted db.Tag
-	err := runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		var derr error
 		deleted, derr = q.DeleteTag(ctx, tagID)
 		if derr != nil {
 			return derr
 		}
-		return recordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionDeleted, tagID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
+		return RecordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionDeleted, tagID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
 	})
 	return deleted, err
 }
@@ -135,11 +135,11 @@ func (s *TagService) DeleteTag(ctx context.Context, tagID id.ID, actor id.ID) (d
 // review's tag stats (ADR-40) read the same links, so its cache is invalidated
 // in the same transaction.
 func (s *TagService) AddGameTag(ctx context.Context, gameID, tagID id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if err := q.AddGameTag(ctx, db.AddGameTagParams{GameID: gameID, TagID: tagID}); err != nil {
 			return err
 		}
-		if err := bumpYearReviewVersion(ctx, q); err != nil {
+		if err := BumpYearReviewVersion(ctx, q); err != nil {
 			return err
 		}
 		return s.Arenas.MarkTagFilteredArenasStale(ctx, q)
@@ -147,11 +147,11 @@ func (s *TagService) AddGameTag(ctx context.Context, gameID, tagID id.ID) error 
 }
 
 func (s *TagService) RemoveGameTag(ctx context.Context, gameID, tagID id.ID) error {
-	return runInTx(ctx, s.Pool, func(q *db.Queries) error {
+	return RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		if err := q.RemoveGameTag(ctx, db.RemoveGameTagParams{GameID: gameID, TagID: tagID}); err != nil {
 			return err
 		}
-		if err := bumpYearReviewVersion(ctx, q); err != nil {
+		if err := BumpYearReviewVersion(ctx, q); err != nil {
 			return err
 		}
 		return s.Arenas.MarkTagFilteredArenasStale(ctx, q)

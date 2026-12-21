@@ -5,7 +5,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	elo "github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // ─── Markets SSE ────────────────────────────────────────────────────────────
@@ -37,23 +38,23 @@ func (a *API) MarketEvents(c *gin.Context) {
 	for i, o := range outcomeRows {
 		q[i] = o.Q
 	}
-	probabilities := elo.MarginalProbabilitiesN(q, row.LiquidityB)
-	outcomes := make([]elo.LiveOutcome, 0, len(outcomeRows))
+	probabilities := market.MarginalProbabilitiesN(q, row.LiquidityB)
+	outcomes := make([]market.LiveOutcome, 0, len(outcomeRows))
 	for i, o := range outcomeRows {
-		outcomes = append(outcomes, elo.LiveOutcome{
+		outcomes = append(outcomes, market.LiveOutcome{
 			ID:          string(o.ID.Base58()),
 			Probability: probabilities[i],
 			Shares:      o.Q,
 			Pool:        o.Pool,
 		})
 	}
-	initial, err := json.Marshal(elo.SSEEvent{Type: "probabilities", Data: elo.ProbabilitiesPayload{Outcomes: outcomes}})
+	initial, err := json.Marshal(realtime.SSEEvent{Type: "probabilities", Data: market.ProbabilitiesPayload{Outcomes: outcomes}})
 	if err != nil {
 		ErrorResponse(c, http.StatusInternalServerError, "failed to encode initial state")
 		return
 	}
 
 	a.serveSSE(c, func() (<-chan []byte, func()) {
-		return a.Hub.Subscribe(elo.MarketTopic(marketID))
+		return a.Hub.Subscribe(realtime.MarketTopic(marketID))
 	}, initial)
 }

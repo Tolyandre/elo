@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	elo "github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/gametable"
 	"github.com/tolyandre/elo-web-service/pkg/id"
 )
 
@@ -30,7 +31,7 @@ func (t *SubmitTableJSONRequestBody) UnmarshalJSON(b []byte) error {
 	return (*SubmitTableJSONBody)(t).UnmarshalJSON(b)
 }
 
-func tableSummaryFromElo(t elo.TableSummary) TableSummary {
+func tableSummaryFromElo(t gametable.TableSummary) TableSummary {
 	return TableSummary{
 		Id:                 t.ID,
 		TenantId:           t.TenantID,
@@ -112,7 +113,7 @@ func (s *StrictServer) CreateTenantTable(ctx context.Context, request CreateTena
 	if errors.Is(err, elo.ErrTenantNotFound) {
 		return CreateTenantTable404JSONResponse{Status: StatusFail, Message: "tenant not found"}, nil
 	}
-	if errors.Is(err, elo.ErrTableOutsideTenant) || errors.Is(err, elo.ErrUnknownGame) || errors.Is(err, elo.ErrInvalidState) {
+	if errors.Is(err, elo.ErrTableOutsideTenant) || errors.Is(err, gametable.ErrUnknownGame) || errors.Is(err, gametable.ErrInvalidState) {
 		return CreateTenantTable400JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	}
 	if err != nil {
@@ -123,7 +124,7 @@ func (s *StrictServer) CreateTenantTable(ctx context.Context, request CreateTena
 
 func (s *StrictServer) GetTable(ctx context.Context, request GetTableRequestObject) (GetTableResponseObject, error) {
 	table, err := s.api.TableService.GetTable(ctx, parseIDParam(request.Id))
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		return GetTable404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 	}
 	if err != nil {
@@ -139,19 +140,19 @@ func (s *StrictServer) UpdateTableState(ctx context.Context, request UpdateTable
 	}
 
 	table, err := s.api.TableService.UpdateTableState(ctx, parseIDParam(request.Id), userID, request.Body.Version, rawGameState(request.Body.GameState))
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		return UpdateTableState404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 	}
-	if errors.Is(err, elo.ErrNotTableHost) {
+	if errors.Is(err, gametable.ErrNotTableHost) {
 		return UpdateTableState403JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	}
-	if errors.Is(err, elo.ErrTableVersionConflict) {
+	if errors.Is(err, gametable.ErrTableVersionConflict) {
 		// The table changed since the caller last saw it (player submission or
 		// the host's other device). Return the current state so the client can
 		// merge its edit and retry instead of erasing the other writer's input.
 		return UpdateTableState409JSONResponse{Status: StatusFail, Message: err.Error(), Data: tableSummaryFromElo(table)}, nil
 	}
-	if errors.Is(err, elo.ErrInvalidState) || errors.Is(err, elo.ErrUnknownGame) {
+	if errors.Is(err, gametable.ErrInvalidState) || errors.Is(err, gametable.ErrUnknownGame) {
 		return UpdateTableState400JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	}
 	if err != nil {
@@ -167,7 +168,7 @@ func (s *StrictServer) JoinTable(ctx context.Context, request JoinTableRequestOb
 	}
 
 	table, err := s.api.TableService.JoinTable(ctx, parseIDParam(request.Id), playerID)
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		return JoinTable404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 	}
 	if err != nil {
@@ -185,13 +186,13 @@ func (s *StrictServer) SubmitTable(ctx context.Context, request SubmitTableReque
 	// The raw submit body goes to the table's game, which decodes its own
 	// input shape and maps decode failures to ErrInvalidInput (400).
 	table, err := s.api.TableService.SubmitTable(ctx, parseIDParam(request.Id), playerID, request.Body.union)
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		return SubmitTable404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 	}
-	if errors.Is(err, elo.ErrWrongPhase) || errors.Is(err, elo.ErrPlayerNotInGame) || errors.Is(err, elo.ErrSlotAlreadySet) {
+	if errors.Is(err, gametable.ErrWrongPhase) || errors.Is(err, gametable.ErrPlayerNotInGame) || errors.Is(err, gametable.ErrSlotAlreadySet) {
 		return SubmitTable409JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	}
-	if errors.Is(err, elo.ErrInvalidInput) || errors.Is(err, elo.ErrUnknownGame) || errors.Is(err, elo.ErrInvalidState) {
+	if errors.Is(err, gametable.ErrInvalidInput) || errors.Is(err, gametable.ErrUnknownGame) || errors.Is(err, gametable.ErrInvalidState) {
 		return SubmitTable400JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 	}
 	if err != nil {
@@ -215,10 +216,10 @@ func (s *StrictServer) TakeoverTable(ctx context.Context, request TakeoverTableR
 	}
 
 	table, err := s.api.TableService.TakeoverTable(ctx, parseIDParam(request.Id), user.ID, hostClientToken, user.AllowEditing)
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		return TakeoverTable404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 	}
-	if errors.Is(err, elo.ErrNotTableHost) {
+	if errors.Is(err, gametable.ErrNotTableHost) {
 		return TakeoverTable403JSONResponse{Status: StatusFail, Message: "hosting may only be claimed by the current host or an editor"}, nil
 	}
 	if err != nil {
@@ -241,10 +242,10 @@ func (s *StrictServer) DeleteTable(ctx context.Context, request DeleteTableReque
 	}
 
 	if err := s.api.TableService.DeleteTable(ctx, parseIDParam(request.Id), userID, savedMatchID); err != nil {
-		if errors.Is(err, elo.ErrTableNotFound) {
+		if errors.Is(err, gametable.ErrTableNotFound) {
 			return DeleteTable404JSONResponse{Status: StatusFail, Message: "table not found"}, nil
 		}
-		if errors.Is(err, elo.ErrNotTableHost) {
+		if errors.Is(err, gametable.ErrNotTableHost) {
 			return DeleteTable403JSONResponse{Status: StatusFail, Message: err.Error()}, nil
 		}
 		return nil, err

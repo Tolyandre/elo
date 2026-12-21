@@ -13,6 +13,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestShortPathAndQueryParams guards the wire-form parsing of path and query
@@ -45,17 +46,17 @@ func TestShortPathAndQueryParams(t *testing.T) {
 		t.Fatalf("add stint: %v", err)
 	}
 
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 	matchSvc := newMatchService(pool)
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         idpkg.ID("00000000-0000-0000-0000-0000000000e4"),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  idpkg.ID(userID),
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA.ID, playerB.ID},
 			AllowOtherPlayers: true,
 		},

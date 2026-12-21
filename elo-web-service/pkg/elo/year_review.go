@@ -11,12 +11,13 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/yearreview"
 )
 
-// The cached read of the year review (ADR-40); computeYearReview holds the
+// The cached read of the year review (ADR-40); yearreview.ComputeYearReview holds the
 // pure computation. A review is computed on request from one year of the
 // tenant's feed and stored per (tenant, player, year); every write that can
-// change a review's inputs calls bumpYearReviewVersion in its transaction,
+// change a review's inputs calls BumpYearReviewVersion in its transaction,
 // which makes every stored row stale at once. See ADR-40 for why the
 // invalidation is global and the counter a plain row.
 
@@ -31,7 +32,7 @@ var ErrYearReviewYearInvalid = errors.New("год итогов должен бы
 // YearReview is one player's review: the stats (possibly served from the
 // cache) and the years the page's switcher offers.
 type YearReview struct {
-	Stats YearReviewStats
+	Stats yearreview.YearReviewStats
 	// AvailableYears lists the UTC years the player has feed matches in the
 	// tenant, the requested year always included, newest first.
 	AvailableYears []int
@@ -79,30 +80,30 @@ func (s *PlayerService) YearReview(ctx context.Context, tenantID, playerID id.ID
 // rows, so a payload is stored only when no input-changing write committed
 // in between (the guard in UpsertYearReviewCache). A write committing after
 // the store still invalidates it: its bump lands after the stored version.
-func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, playerID id.ID, year int) (YearReviewStats, error) {
+func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, playerID id.ID, year int) (yearreview.YearReviewStats, error) {
 	cached, err := s.Queries.GetYearReviewCache(ctx, db.GetYearReviewCacheParams{TenantID: tenantID, PlayerID: playerID, Year: int32(year)})
 	if err == nil {
-		var stats YearReviewStats
+		var stats yearreview.YearReviewStats
 		if jerr := json.Unmarshal(cached, &stats); jerr == nil {
 			return stats, nil
 		}
 		// A stored payload that does not decode is a miss; it is replaced below.
 	} else if !db.IsNoRows(err) {
-		return YearReviewStats{}, err
+		return yearreview.YearReviewStats{}, err
 	}
 
 	version, err := s.Queries.GetYearReviewVersion(ctx)
 	if err != nil {
-		return YearReviewStats{}, err
+		return yearreview.YearReviewStats{}, err
 	}
 	dateFrom, dateTo := yearReviewWindow(year)
 	rows, err := s.Queries.ListTenantYearMatchRows(ctx, db.ListTenantYearMatchRowsParams{TenantID: tenantID, DateFrom: dateFrom, DateTo: dateTo})
 	if err != nil {
-		return YearReviewStats{}, err
+		return yearreview.YearReviewStats{}, err
 	}
-	input := make([]reviewMatchRow, 0, len(rows))
+	input := make([]yearreview.ReviewMatchRow, 0, len(rows))
 	for _, r := range rows {
-		input = append(input, reviewMatchRow{
+		input = append(input, yearreview.ReviewMatchRow{
 			MatchID:  r.MatchID,
 			GameID:   r.GameID,
 			Coop:     r.Mode == MatchModeCoop,
@@ -112,7 +113,7 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 			TagIDs:   r.TagIds,
 		})
 	}
-	stats := computeYearReview(input, yearReviewOptions{
+	stats := yearreview.ComputeYearReview(input, yearreview.YearReviewOptions{
 		PlayerID:        playerID,
 		ReferenceID:     YearReviewReferencePlayerID,
 		MarsTagID:       TagMars,
@@ -140,12 +141,12 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 	case db.IsNoRows(err):
 		// No settlement in the year: the card is omitted.
 	default:
-		return YearReviewStats{}, err
+		return yearreview.YearReviewStats{}, err
 	}
 
 	payload, err := json.Marshal(stats)
 	if err != nil {
-		return YearReviewStats{}, err
+		return yearreview.YearReviewStats{}, err
 	}
 	// Best effort: this caller answers with what it computed either way. A
 	// skipped store (the counter moved on since it was read) only costs the
@@ -163,7 +164,7 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 	return stats, nil
 }
 
-// bumpYearReviewVersion invalidates every cached year review (ADR-40). It
+// BumpYearReviewVersion invalidates every cached year review (ADR-40). It
 // must run inside the transaction of the write that changes a review's
 // inputs — a match create or edit, a game's tag set, a tenant's openness or
 // club composition, and every rewrite of the settlement ledger (the peak
@@ -172,7 +173,7 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 // match recorded under one tenant reaches other tenants' feeds (openness
 // «all», members shared between clubs), and the tag shares, the reference
 // ratio and the opponent cards depend on other players' matches.
-func bumpYearReviewVersion(ctx context.Context, q *db.Queries) error {
+func BumpYearReviewVersion(ctx context.Context, q *db.Queries) error {
 	if err := q.BumpYearReviewVersion(ctx); err != nil {
 		return fmt.Errorf("invalidate year review cache: %w", err)
 	}

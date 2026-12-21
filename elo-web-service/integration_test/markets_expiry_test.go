@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
-	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestMarketExpiry_TimeBasedSettlement verifies that adding a match with a date past a
@@ -32,7 +32,7 @@ func TestMarketExpiry_TimeBasedSettlement(t *testing.T) {
 	tMatch := now.Add(2 * time.Hour)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// Warm-up match (before market creation) to initialise bet limits.
 	_, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, now.Add(-time.Hour), newMatchOpts(t))
@@ -41,14 +41,14 @@ func TestMarketExpiry_TimeBasedSettlement(t *testing.T) {
 	}
 
 	// Create a win_streak market that expires before the trigger match.
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "win_streak",
 		StartsAt:   now.Add(-time.Minute),
 		ClosesAt:   tExp,
 		CreatedBy:  adminID,
-		WinStreak: &elo.WinStreakCreateParams{
+		WinStreak: &market.WinStreakCreateParams{
 			TargetPlayerID: playerA,
 			GameIDs:        []idpkg.ID{gameID},
 			WinsRequired:   3,

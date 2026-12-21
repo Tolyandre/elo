@@ -18,11 +18,11 @@ import (
 // CRUD
 // ---------------------------------------------------------------------------
 
-// validateSettings validates a settings document and returns it with the
+// ValidateArenaSettings validates a settings document and returns it with the
 // current schema version stamped by the caller. Only current-version
 // documents validate against the current schema, so Parse runs under
 // CurrentVersion.
-func validateSettings(raw json.RawMessage) (arenasettings.Settings, error) {
+func ValidateArenaSettings(raw json.RawMessage) (arenasettings.Settings, error) {
 	if err := arenasettings.Validate(raw); err != nil {
 		return arenasettings.Settings{}, err
 	}
@@ -50,7 +50,7 @@ func validateCampWrite(settings arenasettings.Settings, startsAt, endsAt *time.T
 }
 
 func (s *ArenaService) CreateArena(ctx context.Context, actor id.ID, opts ArenaWriteOpts) (Arena, error) {
-	settings, err := validateSettings(opts.SettingsRaw)
+	settings, err := ValidateArenaSettings(opts.SettingsRaw)
 	if err != nil {
 		return Arena{}, err
 	}
@@ -59,8 +59,8 @@ func (s *ArenaService) CreateArena(ctx context.Context, actor id.ID, opts ArenaW
 			return Arena{}, err
 		}
 	}
-	created, err := runInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
-		if err := ensureArenaNameFree(ctx, q, opts.Name, nil); err != nil {
+	created, err := RunInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
+		if err := EnsureArenaNameFree(ctx, q, opts.Name, nil); err != nil {
 			return Arena{}, err
 		}
 		var filterID *id.ID
@@ -78,8 +78,8 @@ func (s *ArenaService) CreateArena(ctx context.Context, actor id.ID, opts ArenaW
 			Settings:              opts.SettingsRaw,
 			SettingsSchemaVersion: arenasettings.CurrentVersion,
 			Camp:                  opts.Camp,
-			StartsAt:              timePtrTz(opts.StartsAt),
-			EndsAt:                timePtrTz(opts.EndsAt),
+			StartsAt:              TimePtrTz(opts.StartsAt),
+			EndsAt:                TimePtrTz(opts.EndsAt),
 		})
 		if err != nil {
 			return Arena{}, fmt.Errorf("create arena: %w", err)
@@ -89,7 +89,7 @@ func (s *ArenaService) CreateArena(ctx context.Context, actor id.ID, opts ArenaW
 			return Arena{}, fmt.Errorf("mark new arena stale: %w", err)
 		}
 		if opts.Camp {
-			if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionCreated, row.ID,
+			if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionCreated, row.ID,
 				audit.KindArenaCampConf, audit.NewCampConfigCreated(opts.Name, *opts.StartsAt, *opts.EndsAt)); err != nil {
 				return Arena{}, err
 			}
@@ -107,11 +107,11 @@ func (s *ArenaService) CreateArena(ctx context.Context, actor id.ID, opts ArenaW
 }
 
 func (s *ArenaService) UpdateArena(ctx context.Context, actor id.ID, arenaID id.ID, opts ArenaWriteOpts) (Arena, error) {
-	settings, err := validateSettings(opts.SettingsRaw)
+	settings, err := ValidateArenaSettings(opts.SettingsRaw)
 	if err != nil {
 		return Arena{}, err
 	}
-	updated, err := runInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
+	updated, err := RunInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
 		existing, err := s.GetArena(ctx, arenaID)
 		if err != nil {
 			return Arena{}, err
@@ -127,7 +127,7 @@ func (s *ArenaService) UpdateArena(ctx context.Context, actor id.ID, arenaID id.
 		if existing.TenantID != nil {
 			return Arena{}, ErrTenantArenaIsManaged
 		}
-		if err := ensureArenaNameFree(ctx, q, opts.Name, &arenaID); err != nil {
+		if err := EnsureArenaNameFree(ctx, q, opts.Name, &arenaID); err != nil {
 			return Arena{}, err
 		}
 
@@ -168,8 +168,8 @@ func (s *ArenaService) UpdateArena(ctx context.Context, actor id.ID, arenaID id.
 			Settings:              opts.SettingsRaw,
 			SettingsSchemaVersion: arenasettings.CurrentVersion,
 			Camp:                  opts.Camp,
-			StartsAt:              timePtrTz(opts.StartsAt),
-			EndsAt:                timePtrTz(opts.EndsAt),
+			StartsAt:              TimePtrTz(opts.StartsAt),
+			EndsAt:                TimePtrTz(opts.EndsAt),
 		}); err != nil {
 			return Arena{}, fmt.Errorf("update arena %s: %w", arenaID, err)
 		}
@@ -179,7 +179,7 @@ func (s *ArenaService) UpdateArena(ctx context.Context, actor id.ID, arenaID id.
 			return Arena{}, fmt.Errorf("mark arena stale: %w", err)
 		}
 		if existing.Camp {
-			if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionUpdated, arenaID,
+			if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionUpdated, arenaID,
 				audit.KindArenaCampConf, details); err != nil {
 				return Arena{}, err
 			}
@@ -187,7 +187,7 @@ func (s *ArenaService) UpdateArena(ctx context.Context, actor id.ID, arenaID id.
 			// A name/filter/settings change on a user-managed arena is audited
 			// like the tenant settings it mirrors (ADR-24); a no-op update
 			// emits no row.
-			if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionUpdated, arenaID,
+			if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionUpdated, arenaID,
 				audit.KindArenaUpdate, arenaDetails); err != nil {
 				return Arena{}, err
 			}
@@ -234,7 +234,7 @@ func arenaUpdateDiff(existing Arena, opts ArenaWriteOpts, settings arenasettings
 	if existing.Settings.CatchUp != settings.CatchUp {
 		d.CatchUpChanged = true
 	}
-	if !leaguesEqual(existing.Settings.Leagues, settings.Leagues) {
+	if !LeaguesEqual(existing.Settings.Leagues, settings.Leagues) {
 		d.LeaguesChanged = true
 	}
 	if !matchFiltersEqual(existing.Filter, opts.Filter) {
@@ -259,7 +259,7 @@ func timePtrsEqual(a, b *time.Time) bool {
 }
 
 func (s *ArenaService) DeleteArena(ctx context.Context, actor id.ID, arenaID id.ID) (Arena, error) {
-	deleted, err := runInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
+	deleted, err := RunInTxResult(ctx, s.Pool, func(q *db.Queries) (Arena, error) {
 		existing, err := s.GetArena(ctx, arenaID)
 		if err != nil {
 			return Arena{}, err
@@ -278,7 +278,7 @@ func (s *ArenaService) DeleteArena(ctx context.Context, actor id.ID, arenaID id.
 		if existing.Camp {
 			// The arena_matches links and settlements cascade; matches survive
 			// as ordinary matches (ADR-27).
-			if err := recordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionDeleted, arenaID,
+			if err := RecordAuditEvent(ctx, q, actor, audit.EntityArena, audit.ActionDeleted, arenaID,
 				audit.KindArenaCampConf, audit.NewCampConfigDeleted(existing.Name, *existing.StartsAt, *existing.EndsAt)); err != nil {
 				return Arena{}, err
 			}
@@ -291,11 +291,11 @@ func (s *ArenaService) DeleteArena(ctx context.Context, actor id.ID, arenaID id.
 	return deleted, nil
 }
 
-// ensureArenaNameFree enforces unique arena names (case-insensitively) for the
+// EnsureArenaNameFree enforces unique arena names (case-insensitively) for the
 // user-facing CRUD. excludeID skips the arena being renamed; nil on create.
 // Deliberately service-level rather than a unique index: auto-managed arena
 // names follow game renames, and a collision there must not fail the rename.
-func ensureArenaNameFree(ctx context.Context, q *db.Queries, name string, excludeID *id.ID) error {
+func EnsureArenaNameFree(ctx context.Context, q *db.Queries, name string, excludeID *id.ID) error {
 	taken, err := q.ArenaNameExists(ctx, db.ArenaNameExistsParams{
 		Name:      name,
 		ExcludeID: excludeID,
@@ -314,8 +314,8 @@ func createMatchFilter(ctx context.Context, q *db.Queries, f MatchFilter) (id.ID
 	filterID := id.NewMonotonic()
 	if _, err := q.CreateMatchFilter(ctx, db.CreateMatchFilterParams{
 		ID:       filterID,
-		DateFrom: timePtrTz(f.DateFrom),
-		DateTo:   timePtrTz(f.DateTo),
+		DateFrom: TimePtrTz(f.DateFrom),
+		DateTo:   TimePtrTz(f.DateTo),
 		GameIds:  f.GameIDs,
 		TagIds:   f.TagIDs,
 	}); err != nil {
@@ -324,7 +324,7 @@ func createMatchFilter(ctx context.Context, q *db.Queries, f MatchFilter) (id.ID
 	return filterID, nil
 }
 
-func timePtrTz(t *time.Time) pgtype.Timestamptz {
+func TimePtrTz(t *time.Time) pgtype.Timestamptz {
 	if t == nil {
 		return pgtype.Timestamptz{}
 	}
@@ -335,8 +335,8 @@ func timePtrTz(t *time.Time) pgtype.Timestamptz {
 // Lifecycle hooks for auto-managed arenas
 // ---------------------------------------------------------------------------
 
-// settingsDoc builds a settings document (v2) for auto-created arenas.
-func settingsDoc(startingRating float64, catchUp arenasettings.CatchUp, leagues []arenasettings.League) (json.RawMessage, error) {
+// ArenaSettingsDoc builds a settings document (v2) for auto-created arenas.
+func ArenaSettingsDoc(startingRating float64, catchUp arenasettings.CatchUp, leagues []arenasettings.League) (json.RawMessage, error) {
 	catchUpDoc := struct {
 		EarnedMin float64 `json:"earned_min"`
 		EarnedMax float64 `json:"earned_max"`
@@ -372,9 +372,9 @@ func settingsDoc(startingRating float64, catchUp arenasettings.CatchUp, leagues 
 	return raw, nil
 }
 
-// catchUpFromEloSettings maps the live elo settings' (historically
+// CatchUpFromEloSettings maps the live elo settings' (historically
 // newbie-league-named) catch-up defaults onto the arena catch_up params.
-func catchUpFromEloSettings(es EloSettings) arenasettings.CatchUp {
+func CatchUpFromEloSettings(es EloSettings) arenasettings.CatchUp {
 	return arenasettings.CatchUp{
 		EarnedMin: es.NewbieLeagueEarnedMin, EarnedMax: es.NewbieLeagueEarnedMax, Tau: es.NewbieLeagueEarnedTau,
 	}
@@ -389,7 +389,7 @@ func (s *ArenaService) defaultLeagueParams(ctx context.Context) (catchUp arenase
 		return arenasettings.CatchUp{}, 0, arenasettings.League{}, 0, fmt.Errorf("get elo settings: %w", err)
 	}
 	es := EloSettingsFromDB(row)
-	return catchUpFromEloSettings(es), es.NewbieLeagueGoalGap,
+	return CatchUpFromEloSettings(es), es.NewbieLeagueGoalGap,
 		arenasettings.League{Kind: LeagueElite, Matches6M: es.EliteMatches6M, Matches2M: es.EliteMatches2M},
 		es.StartingElo, nil
 }
@@ -405,7 +405,7 @@ func (s *ArenaService) EnsureGameArena(ctx context.Context, q *db.Queries, gameI
 	if err != nil {
 		return err
 	}
-	raw, err := settingsDoc(startingRatingGameArenaDefault, catchUp, []arenasettings.League{
+	raw, err := ArenaSettingsDoc(startingRatingGameArenaDefault, catchUp, []arenasettings.League{
 		{Kind: LeagueNewbie, GoalGap: newbieGoalGap},
 		{Kind: LeagueAmateur},
 	})
@@ -435,7 +435,7 @@ func (s *ArenaService) EnsureTenantArena(ctx context.Context, q *db.Queries, ten
 	if err != nil {
 		return err
 	}
-	raw, err := settingsDoc(startingElo, catchUp, []arenasettings.League{
+	raw, err := ArenaSettingsDoc(startingElo, catchUp, []arenasettings.League{
 		{Kind: LeagueNewbie, GoalGap: newbieGoalGap},
 		{Kind: LeagueAmateur},
 		elite,

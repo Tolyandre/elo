@@ -58,7 +58,7 @@ WHERE id;
 -- name: BumpYearReviewVersion :exec
 -- Invalidates every cached review: a row is served only while its version
 -- equals this counter. Must run inside the transaction of the write that
--- changes the review's inputs (pkg/elo.bumpYearReviewVersion).
+-- changes the review's inputs (pkg/elo.BumpYearReviewVersion).
 UPDATE year_review_cache_state
 SET version = version + 1
 WHERE id;

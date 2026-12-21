@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
-	elo "github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/tenant"
 )
 
 // Tenants (ADR-36): the community surface — lifecycle, openness settings,
@@ -179,7 +179,7 @@ func (s *StrictServer) PatchTenant(ctx context.Context, request PatchTenantReque
 
 	// One service call = one transaction + one combined audit row; a mid-way
 	// failure can no longer leave a half-applied PATCH.
-	patch := elo.TenantPatch{}
+	patch := tenant.TenantPatch{}
 	if updateName {
 		patch.Name = request.Body.Name
 	}

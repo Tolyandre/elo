@@ -50,13 +50,13 @@ func TestDisplayName(t *testing.T) {
 }
 
 func TestBuildGameUpdateDetails(t *testing.T) {
-	old := db.Game{Name: "X", NameEn: pgText("X"), GameMode: GameModeCompetitive}
+	old := db.Game{Name: "X", NameEn: PgText("X"), GameMode: GameModeCompetitive}
 	if !buildGameUpdateDetails(old, old).IsEmpty() {
 		t.Error("identical rows must produce an empty diff")
 	}
 
 	renamed := old
-	renamed.NameEn = pgText("Y")
+	renamed.NameEn = PgText("Y")
 	renamed.Name = "Y"
 	d := buildGameUpdateDetails(old, renamed)
 	if d.IsEmpty() || d.Name == nil || d.NameEn == nil {
@@ -78,8 +78,8 @@ func TestBuildGameUpdateDetails(t *testing.T) {
 	}
 
 	artCleared := old
-	artCleared.ImageUrl = pgText("https://cdn.example/old.png")
-	artCleared.ImageThumbUrl = pgText("https://cdn.example/old-t.png")
+	artCleared.ImageUrl = PgText("https://cdn.example/old.png")
+	artCleared.ImageThumbUrl = PgText("https://cdn.example/old-t.png")
 	cleared := old
 	d = buildGameUpdateDetails(artCleared, cleared)
 	if d.IsEmpty() || d.ImageURL == nil || d.ImageURL.From == nil || *d.ImageURL.From != "https://cdn.example/old.png" || d.ImageURL.To != nil {
@@ -90,8 +90,8 @@ func TestBuildGameUpdateDetails(t *testing.T) {
 	}
 
 	artReplaced := old
-	artReplaced.ImageUrl = pgText("https://cdn.example/new.png")
-	artReplaced.ImageThumbUrl = pgText("https://cdn.example/old-t.png")
+	artReplaced.ImageUrl = PgText("https://cdn.example/new.png")
+	artReplaced.ImageThumbUrl = PgText("https://cdn.example/old-t.png")
 	d = buildGameUpdateDetails(artCleared, artReplaced)
 	if d.IsEmpty() || d.ImageURL == nil || d.ImageURL.From == nil || d.ImageURL.To == nil || *d.ImageURL.To != "https://cdn.example/new.png" {
 		t.Errorf("image replace diff = %+v, want from → to", d.ImageURL)

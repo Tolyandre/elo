@@ -23,8 +23,8 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	elo "github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // muxTopicMe is the client-facing name of the caller's per-user topic.
@@ -32,10 +32,10 @@ const muxTopicMe = "me"
 
 // knownMuxTopics is the whitelist a client may request.
 var knownMuxTopics = map[string]bool{
-	elo.TopicData:         true,
-	elo.TopicLobbyTables:  true,
-	elo.TopicLobbyMarkets: true,
-	muxTopicMe:            true,
+	realtime.TopicData:         true,
+	realtime.TopicLobbyTables:  true,
+	realtime.TopicLobbyMarkets: true,
+	muxTopicMe:                 true,
 }
 
 // Events streams the requested global topics until the client goes away.
@@ -52,7 +52,7 @@ func (a *API) Events(c *gin.Context) {
 	for _, topic := range requested {
 		if topic == muxTopicMe {
 			if user := c.GetString(CurrentUserKey); user != "" {
-				userTopic = elo.UserTopic(id.ID(user))
+				userTopic = realtime.UserTopic(id.ID(user))
 				hubTopics = append(hubTopics, userTopic)
 			}
 			continue
@@ -60,9 +60,9 @@ func (a *API) Events(c *gin.Context) {
 		hubTopics = append(hubTopics, topic)
 	}
 
-	pumpSSE(c, func() (<-chan elo.TaggedFrame, func()) {
+	pumpSSE(c, func() (<-chan realtime.TaggedFrame, func()) {
 		return a.Hub.SubscribeMany(hubTopics...)
-	}, nil, func(msg elo.TaggedFrame) string {
+	}, nil, func(msg realtime.TaggedFrame) string {
 		// Re-tag the caller's user-topic frames back to the client-facing
 		// "me" name; data/lobby hub topics pass through unchanged.
 		topic := msg.Topic

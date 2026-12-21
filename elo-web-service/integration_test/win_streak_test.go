@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/tolyandre/elo-web-service/pkg/db"
-	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestWinStreak_EmptyGameListMeansAnyGame pins the "any game" convention for a
@@ -29,7 +29,7 @@ func TestWinStreak_EmptyGameListMeansAnyGame(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// Warm-up match to initialise bet limits (keeps the fixture close to the
 	// other market tests even though this one places no bets).
@@ -38,14 +38,14 @@ func TestWinStreak_EmptyGameListMeansAnyGame(t *testing.T) {
 		t.Fatalf("warm-up match: %v", err)
 	}
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "win_streak",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		WinStreak: &elo.WinStreakCreateParams{
+		WinStreak: &market.WinStreakCreateParams{
 			TargetPlayerID: playerA,
 			GameIDs:        nil,
 			WinsRequired:   1,

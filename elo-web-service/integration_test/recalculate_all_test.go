@@ -12,6 +12,7 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // TestRecalculateAllArenas_NoDriftOnUnchangedHistory exercises the /debug
@@ -41,7 +42,7 @@ func TestRecalculateAllArenas_NoDriftOnUnchangedHistory(t *testing.T) {
 	t3 := now.Add(-1 * time.Hour)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// M1, then a match_winner market (starts after M1 so only M2 can resolve
 	// it), bets on both sides, M2 resolves the market, M3 afterwards — the
@@ -49,14 +50,14 @@ func TestRecalculateAllArenas_NoDriftOnUnchangedHistory(t *testing.T) {
 	if _, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, t1, newMatchOpts(t)); err != nil {
 		t.Fatalf("M1 AddMatch: %v", err)
 	}
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   t1.Add(30 * time.Minute),
 		ClosesAt:   now.Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},

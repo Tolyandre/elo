@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	elo "github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/gametable"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // ─── SSE plumbing ────────────────────────────────────────────────────────────
@@ -90,10 +91,10 @@ func pumpSSE[T any](c *gin.Context, subscribe func() (<-chan T, func()), initial
 // into a single refetch.
 func (a *API) broadcastDataChange(matches, players bool) {
 	if matches {
-		a.Hub.PublishSignal(elo.TopicData, "matches-changed")
+		a.Hub.PublishSignal(realtime.TopicData, "matches-changed")
 	}
 	if players {
-		a.Hub.PublishSignal(elo.TopicData, "players-changed")
+		a.Hub.PublishSignal(realtime.TopicData, "players-changed")
 	}
 }
 
@@ -116,7 +117,7 @@ func (a *API) notifyMatchRecorded(ctx context.Context, matchID id.ID, playerIDs 
 	if err != nil {
 		return
 	}
-	payload, err := json.Marshal(elo.SSEEvent{
+	payload, err := json.Marshal(realtime.SSEEvent{
 		Type: "match-recorded",
 		Data: matchRecordedPayload{MatchID: matchID, ActorName: actorName},
 	})
@@ -127,7 +128,7 @@ func (a *API) notifyMatchRecorded(ctx context.Context, matchID id.ID, playerIDs 
 		if link.UserID == actorUserID {
 			continue
 		}
-		a.Hub.Broadcast(elo.UserTopic(link.UserID), payload)
+		a.Hub.Broadcast(realtime.UserTopic(link.UserID), payload)
 	}
 }
 
@@ -140,7 +141,7 @@ func (a *API) TableEvents(c *gin.Context) {
 	tableID := parseIDParam(c.Param("id"))
 
 	table, err := a.TableService.GetTable(c.Request.Context(), tableID)
-	if errors.Is(err, elo.ErrTableNotFound) {
+	if errors.Is(err, gametable.ErrTableNotFound) {
 		ErrorResponse(c, http.StatusNotFound, "table not found")
 		return
 	}
@@ -150,13 +151,13 @@ func (a *API) TableEvents(c *gin.Context) {
 	}
 
 	// Send current state immediately on connect
-	initialPayload, err := json.Marshal(elo.SSEEvent{Type: "state", Data: table})
+	initialPayload, err := json.Marshal(realtime.SSEEvent{Type: "state", Data: table})
 	if err != nil {
 		ErrorResponse(c, http.StatusInternalServerError, err)
 		return
 	}
 
 	a.serveSSE(c, func() (<-chan []byte, func()) {
-		return a.Hub.Subscribe(elo.TableTopic(tableID))
+		return a.Hub.Subscribe(realtime.TableTopic(tableID))
 	}, initialPayload)
 }

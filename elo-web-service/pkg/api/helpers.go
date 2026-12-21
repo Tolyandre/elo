@@ -16,6 +16,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	elo "github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // This file holds cross-cutting helpers, types, and middleware that live outside
@@ -457,10 +458,10 @@ func (s *StrictServer) marketGuarantees(ctx context.Context, marketID id.ID) (*[
 	if err != nil || len(rows) == 0 {
 		return nil, nil
 	}
-	wagers := make([]elo.GuaranteeWager, len(rows))
+	wagers := make([]market.GuaranteeWager, len(rows))
 	out := make([]MarketGuarantee, 0, len(rows))
 	for i, r := range rows {
-		wagers[i] = elo.GuaranteeWager{
+		wagers[i] = market.GuaranteeWager{
 			ID:         r.ID,
 			PlayerID:   r.PlayerID,
 			RiskAmount: r.RiskAmount,
@@ -476,7 +477,7 @@ func (s *StrictServer) marketGuarantees(ctx context.Context, marketID id.ID) (*[
 			PlacedAt:   r.CreatedAt,
 		})
 	}
-	feeRate := elo.MarketFeeRate(wagers)
+	feeRate := market.MarketFeeRate(wagers)
 	return &out, &feeRate
 }
 

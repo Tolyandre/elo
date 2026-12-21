@@ -36,7 +36,7 @@ type Settlement interface {
 //
 // Steps 4 and 6 (rating from settlement) are performed inside SettleMarket.
 type EventProcessor struct {
-	MarketService IMarketService
+	MarketService IMarketSettlement
 }
 
 // processMatchSettlements applies all settlements for a single match event.
@@ -149,7 +149,7 @@ func (p *EventProcessor) RecalculateFrom(
 	// rating card (ADR-40) — so the cached reviews go with them. A match
 	// write's sweep sits in a transaction that bumps anyway; the main-arena
 	// drain and the /debug recalculation do not.
-	if err := bumpYearReviewVersion(ctx, q); err != nil {
+	if err := BumpYearReviewVersion(ctx, q); err != nil {
 		return err
 	}
 	return validateUserEventsAgainstNewResolutions(ctx, q, oldResolutions)

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
 )
 
 // feedEventJSON is one element of the feed response's data array.
@@ -63,7 +63,7 @@ func TestArena_Feed_CompositionAndPagination(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// Through the service so the per-game arena exists.
 	gameRec, err := newGameService(pool).AddGame(ctx, newID(t), "ЛентаИгра", idpkg.ID(""))
@@ -79,14 +79,14 @@ func TestArena_Feed_CompositionAndPagination(t *testing.T) {
 	}
 
 	// A match_winner market on A vs B, backed by a guarantor so it is live.
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -243,7 +243,7 @@ func TestArena_Feed_TournamentOnlyMatches(t *testing.T) {
 // outcome of the market, paying the current price (inside the tolerance) —
 // the bettor ends up in the market's settlement but in no condition or
 // outcome.
-func placeBetOnPlayer(t *testing.T, ctx context.Context, svc *elo.MarketService, marketID, bettorID, playerID idpkg.ID) {
+func placeBetOnPlayer(t *testing.T, ctx context.Context, svc *market.MarketService, marketID, bettorID, playerID idpkg.ID) {
 	t.Helper()
 	m, err := svc.Queries.GetMarket(ctx, marketID)
 	if err != nil {
@@ -266,8 +266,8 @@ func placeBetOnPlayer(t *testing.T, ctx context.Context, svc *elo.MarketService,
 	if idx < 0 {
 		t.Fatalf("outcome for player %s not found on market %s", playerID, marketID)
 	}
-	price := elo.MarginalProbabilitiesN(q, m.LiquidityB)[idx]
-	if _, err := svc.PlaceBet(ctx, newID(t), marketID, bettorID, outcomeID, 1, price-elo.ProbabilityTolerance/2); err != nil {
+	price := market.MarginalProbabilitiesN(q, m.LiquidityB)[idx]
+	if _, err := svc.PlaceBet(ctx, newID(t), marketID, bettorID, outcomeID, 1, price-market.ProbabilityTolerance/2); err != nil {
 		t.Fatalf("PlaceBet: %v", err)
 	}
 }
@@ -299,18 +299,18 @@ func TestArena_Feed_MarketFilters(t *testing.T) {
 	game3 := createTestGame(t, pool, "ФильтрИгра3")
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// MW1: targets A/B pinned to game1, guaranteed by a club member, with a
 	// plain bettor on A's outcome. Resolved by a game1 match (A wins).
-	mw1, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	mw1, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{targetA, targetB},
 			AllowOtherPlayers: true,
 			GameIDs:           []idpkg.ID{game1},
@@ -326,14 +326,14 @@ func TestArena_Feed_MarketFilters(t *testing.T) {
 
 	// MW2: no condition games ("any game"), targets C/D only — resolved by a
 	// game2 match, so its only game tie is the resolving match.
-	mw2, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	mw2, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs: []idpkg.ID{targetC, targetD},
 		},
 	})
@@ -342,14 +342,14 @@ func TestArena_Feed_MarketFilters(t *testing.T) {
 	}
 
 	// WS: a first win of wsTarget over game2 resolves it to "Да".
-	ws, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	ws, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "win_streak",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		WinStreak: &elo.WinStreakCreateParams{
+		WinStreak: &market.WinStreakCreateParams{
 			TargetPlayerID: wsTarget,
 			GameIDs:        []idpkg.ID{game2},
 			WinsRequired:   1,
@@ -464,17 +464,17 @@ func TestArena_Feed_MarketsOnly(t *testing.T) {
 	gameID := gameRec.ID
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// MW: targets A/B — the trigger match below (A wins) resolves it.
-	mw, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	mw, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{targetA, targetB},
 			AllowOtherPlayers: true,
 		},
@@ -483,14 +483,14 @@ func TestArena_Feed_MarketsOnly(t *testing.T) {
 		t.Fatalf("CreateMarket mw: %v", err)
 	}
 	// WS: target A's first win — the same trigger match resolves it.
-	ws, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	ws, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "win_streak",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		WinStreak: &elo.WinStreakCreateParams{
+		WinStreak: &market.WinStreakCreateParams{
 			TargetPlayerID: targetA,
 			WinsRequired:   1,
 		},
@@ -500,14 +500,14 @@ func TestArena_Feed_MarketsOnly(t *testing.T) {
 	}
 	// PENDING: target C's second win — C wins exactly one match below, so it
 	// stays open and still enters the market view.
-	pending, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	pending, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "win_streak",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		WinStreak: &elo.WinStreakCreateParams{
+		WinStreak: &market.WinStreakCreateParams{
 			TargetPlayerID: plain,
 			WinsRequired:   2,
 		},
@@ -610,20 +610,20 @@ func TestMarkets_ListClosedCursorPagination(t *testing.T) {
 	playerB := createTestPlayer(t, pool, "СтавкиБ")
 	adminID := createTestAdmin(t, pool)
 
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// Three closed markets: distinct past closes_at — expiry stamps
 	// resolved_at = closes_at, so the resolution order is deterministic.
 	expiredIDs := make([]idpkg.ID, 0, 3)
 	for i := range 3 {
-		m, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+		m, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 			TenantID:   blueMenTenantID,
 			ID:         newID(t),
 			MarketType: "match_winner",
 			StartsAt:   time.Now().Add(-time.Hour),
 			ClosesAt:   time.Now().Add(-time.Duration(3-i) * time.Hour), // oldest first
 			CreatedBy:  adminID,
-			MatchWinner: &elo.MatchWinnerCreateParams{
+			MatchWinner: &market.MatchWinnerCreateParams{
 				TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 				AllowOtherPlayers: true,
 			},
@@ -634,14 +634,14 @@ func TestMarkets_ListClosedCursorPagination(t *testing.T) {
 		expiredIDs = append(expiredIDs, m.ID)
 	}
 	// One live market — stays in the active bucket on every page.
-	live, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	live, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -742,17 +742,17 @@ func TestArena_Feed_MarketLifecycleOrdering(t *testing.T) {
 	gameID := createTestGame(t, pool, "ЖизнИгра")
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
-	newMatchWinner := func(targets ...idpkg.ID) elo.CreateMarketParams {
-		return elo.CreateMarketParams{
+	newMatchWinner := func(targets ...idpkg.ID) market.CreateMarketParams {
+		return market.CreateMarketParams{
 			TenantID:   blueMenTenantID,
 			ID:         newID(t),
 			MarketType: "match_winner",
 			StartsAt:   time.Now().Add(-time.Minute),
 			ClosesAt:   time.Now().Add(24 * time.Hour),
 			CreatedBy:  adminID,
-			MatchWinner: &elo.MatchWinnerCreateParams{
+			MatchWinner: &market.MatchWinnerCreateParams{
 				TargetPlayerIDs:   targets,
 				AllowOtherPlayers: true,
 			},
@@ -784,14 +784,14 @@ func TestArena_Feed_MarketLifecycleOrdering(t *testing.T) {
 	// A market on A/B with an already-past closes_at: expiry cancels it and
 	// stamps resolved_at = closes_at, putting its feed event between the
 	// creation events and the old match.
-	marketCancelled, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	marketCancelled, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-2 * time.Hour),
 		ClosesAt:   time.Now().Add(-time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},

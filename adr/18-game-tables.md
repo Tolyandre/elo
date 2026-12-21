@@ -240,7 +240,7 @@ legacy pre-game phase).
 
 Bottle Imp (Бутылочка, `…0069`) and Poker de los Muertos (Покер мертвецов,
 `…0016`) are one more table app, written once for both:
-`pkg/elo/table_game_round_score.go` on the server and
+`pkg/gametable/table_game_round_score.go` on the server and
 `components/tables/round-score/` in the frontend. The state is a rounds ×
 players score sheet. A round runs `playing` → `score-counting` →
 `round-complete`, the same loop Skull King has where the game allows it:

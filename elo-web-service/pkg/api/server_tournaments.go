@@ -10,8 +10,8 @@ import (
 
 	"github.com/tolyandre/elo-web-service/pkg/bracket"
 	"github.com/tolyandre/elo-web-service/pkg/db"
-	"github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/tournament"
 )
 
 // Tournament brackets (ADR-26). Registration-time surface: entity CRUD, the
@@ -379,8 +379,8 @@ func (s *StrictServer) SetTournamentSlotRuling(ctx context.Context, request SetT
 // mapping helpers
 // ---------------------------------------------------------------------------
 
-func tournamentWriteOpts(body *TournamentInput, actor id.ID) elo.TournamentWriteOpts {
-	opts := elo.TournamentWriteOpts{
+func tournamentWriteOpts(body *TournamentInput, actor id.ID) tournament.TournamentWriteOpts {
+	opts := tournament.TournamentWriteOpts{
 		Name:               body.Name,
 		GrandFinalDeadline: body.GrandFinalDeadline,
 		ActorUserID:        actor,
@@ -390,7 +390,7 @@ func tournamentWriteOpts(body *TournamentInput, actor id.ID) elo.TournamentWrite
 	opts.Trophy = body.Trophy
 	if body.Games != nil {
 		for _, g := range *body.Games {
-			opts.Games = append(opts.Games, elo.TournamentGameInput{
+			opts.Games = append(opts.Games, tournament.TournamentGameInput{
 				GameID: id.ID(g.GameId), Min: g.MinPlayers, Max: g.MaxPlayers,
 			})
 		}
@@ -401,7 +401,7 @@ func tournamentWriteOpts(body *TournamentInput, actor id.ID) elo.TournamentWrite
 	return opts
 }
 
-func tournamentToAPI(d elo.TournamentDetail) Tournament {
+func tournamentToAPI(d tournament.TournamentDetail) Tournament {
 	t := d.Row
 	out := Tournament{
 		Id:          Base58ID(t.ID),
@@ -498,7 +498,7 @@ func planToAPI(p bracket.Plan) TournamentPlan {
 }
 
 // bracketToAPI maps the service DTO onto the generated bracket schema.
-func bracketToAPI(t db.Tournament, rounds []elo.BracketRound) Bracket {
+func bracketToAPI(t db.Tournament, rounds []tournament.BracketRound) Bracket {
 	out := Bracket{
 		TournamentId: Base58ID(t.ID),
 		Status:       BracketStatus(t.Status),

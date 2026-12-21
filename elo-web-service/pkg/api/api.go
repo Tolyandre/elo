@@ -8,7 +8,12 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/configuration"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	elo "github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/gametable"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
+	"github.com/tolyandre/elo-web-service/pkg/tenant"
 	"github.com/tolyandre/elo-web-service/pkg/tesera"
+	"github.com/tolyandre/elo-web-service/pkg/tournament"
 )
 
 type API struct {
@@ -16,18 +21,18 @@ type API struct {
 	GameService        elo.IGameService
 	PlayerService      elo.IPlayerService
 	MatchService       elo.IMatchService
-	MarketService      elo.IMarketService
+	MarketService      market.IMarketService
 	MarketQueries      *db.Queries // read-side market queries for the handlers
 	EloSettingsService elo.IEloSettingsService
 	ClubService        elo.IClubService
-	TenantService      elo.ITenantService
+	TenantService      tenant.ITenantService
 	TagService         elo.ITagService
-	TableService       elo.ITableService
+	TableService       gametable.ITableService
 	AuditService       elo.IAuditService
 	ArenaService       *elo.ArenaService
-	TournamentService  *elo.TournamentService
+	TournamentService  *tournament.TournamentService
 	MatchQueries       *db.Queries // read-side arena matches queries for the handlers
-	Hub                *elo.Hub
+	Hub                *realtime.Hub
 }
 
 func New(pool *pgxpool.Pool) *API {
@@ -47,10 +52,10 @@ func New(pool *pgxpool.Pool) *API {
 // suggestions, BGG image enrichment) at stub servers instead of the real
 // APIs; a nil client disables that integration.
 func NewWithClients(pool *pgxpool.Pool, teseraClient *tesera.Client, bggClient *bgg.Client) *API {
-	hub := elo.NewHub()
-	marketService := elo.NewMarketServiceWithHub(pool, hub)
+	hub := realtime.NewHub()
+	marketService := market.NewMarketServiceWithHub(pool, hub)
 	arenaService := elo.NewArenaService(pool, hub)
-	tournamentService := elo.NewTournamentService(pool, arenaService, marketService)
+	tournamentService := tournament.NewTournamentService(pool, arenaService, marketService)
 	matchService := elo.NewMatchService(pool, marketService, arenaService, tournamentService)
 	// The arena updater's main-arena drain re-chains the market ledger through
 	// the settlement sweep (ADR-36 phase 6); set after construction —
@@ -66,9 +71,9 @@ func NewWithClients(pool *pgxpool.Pool, teseraClient *tesera.Client, bggClient *
 		MarketQueries:      db.New(pool),
 		EloSettingsService: elo.NewEloSettingsService(pool),
 		ClubService:        elo.NewClubService(pool),
-		TenantService:      elo.NewTenantService(pool, arenaService, hub),
+		TenantService:      tenant.NewTenantService(pool, arenaService, hub),
 		TagService:         elo.NewTagService(pool, arenaService),
-		TableService:       elo.NewTableService(pool, hub),
+		TableService:       gametable.NewTableService(pool, hub),
 		AuditService:       elo.NewAuditService(pool),
 		ArenaService:       arenaService,
 		TournamentService:  tournamentService,

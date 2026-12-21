@@ -18,7 +18,7 @@ liveness/reconnect scaffolding. On top of the duplication, three product gaps:
 
 ### One hub, one serving helper, one client hook
 
-- **`pkg/elo/hub.go`** is the single in-process fan-out point. Subscribers join
+- **`pkg/realtime/hub.go`** is the single in-process fan-out point. Subscribers join
   a *topic* string; producers broadcast marshalled `SSEEvent` payloads
   (`{"type":"...","data":...}`). Sends are non-blocking with cap-8 buffers —
   slow subscribers drop frames and resync on reconnect, so a stalled reader can

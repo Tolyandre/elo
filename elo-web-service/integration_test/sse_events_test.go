@@ -15,7 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
+	"github.com/tolyandre/elo-web-service/pkg/gametable"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 )
 
 // openSSE starts a streaming GET against the router and returns a channel of
@@ -380,13 +382,13 @@ func TestTables_CreateTableInvitesLinkedUsers(t *testing.T) {
 		t.Fatalf("link guest player: %v", err)
 	}
 
-	hub := elo.NewHub()
-	svc := elo.NewTableService(pool, hub)
-	guestCh, cancelGuest := hub.Subscribe(elo.UserTopic(idpkg.ID(guestUserID)))
+	hub := realtime.NewHub()
+	svc := gametable.NewTableService(pool, hub)
+	guestCh, cancelGuest := hub.Subscribe(realtime.UserTopic(idpkg.ID(guestUserID)))
 	defer cancelGuest()
-	hostCh, cancelHost := hub.Subscribe(elo.UserTopic(idpkg.ID(hostUserID)))
+	hostCh, cancelHost := hub.Subscribe(realtime.UserTopic(idpkg.ID(hostUserID)))
 	defer cancelHost()
-	lobbyCh, cancelLobby := hub.Subscribe(elo.TopicLobbyTables)
+	lobbyCh, cancelLobby := hub.Subscribe(realtime.TopicLobbyTables)
 	defer cancelLobby()
 
 	state, _ := json.Marshal(map[string]any{
@@ -515,8 +517,8 @@ func TestTables_TableEvents_HostEditPropagatesToSubscribers(t *testing.T) {
 
 	frame := waitForSSEFrame(t, frames, "edited state", func(p string) bool { return isSignal(p, "state") })
 	var evt struct {
-		Type string           `json:"type"`
-		Data elo.TableSummary `json:"data"`
+		Type string                 `json:"type"`
+		Data gametable.TableSummary `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(frame), &evt); err != nil {
 		t.Fatalf("parse state frame: %v", err)

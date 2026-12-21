@@ -12,6 +12,8 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/market"
+	"github.com/tolyandre/elo-web-service/pkg/tenant"
 )
 
 // TestMarketSettlement_MatchTriggered verifies that adding a match that satisfies a
@@ -28,19 +30,19 @@ func TestMarketSettlement_MatchTriggered(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// Create a match_winner market: who wins a match with playerA and playerB?
 	// Markets are created without guarantors (ADR-20): back it with a voluntary
 	// zero-fee wager so the market becomes tradable.
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -141,7 +143,7 @@ func TestRecalculation_IdempotencyForMarkets(t *testing.T) {
 	t3 := now.Add(-1 * time.Hour)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// 1. M1
 	m1, err := matchSvc.AddMatch(ctx, blueMenTenantID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, t1, newMatchOpts(t))
@@ -150,7 +152,7 @@ func TestRecalculation_IdempotencyForMarkets(t *testing.T) {
 	}
 
 	// 2. Create market and place bets
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID: blueMenTenantID,
 		ID:       newID(t),
 		// StartsAt must be AFTER t1 so that M1 (at t1) cannot trigger this market
@@ -160,7 +162,7 @@ func TestRecalculation_IdempotencyForMarkets(t *testing.T) {
 		// well in the future so the expiry timer doesn't fire during the test
 		ClosesAt:  now.Add(24 * time.Hour),
 		CreatedBy: adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -197,7 +199,7 @@ func TestRecalculation_IdempotencyForMarkets(t *testing.T) {
 	snapshotB := latestRating(t, pool, playerB)
 
 	// 6. Trigger recalculation via UpdateMatch on M1 with identical data
-	_, err = matchSvc.UpdateMatch(ctx, elo.BlueMenTenantID, m1.ID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, t1, elo.UpdateMatchOpts{})
+	_, err = matchSvc.UpdateMatch(ctx, tenant.BlueMenTenantID, m1.ID, gameID, map[idpkg.ID]float64{playerA: 5, playerB: 5}, t1, elo.UpdateMatchOpts{})
 	if err != nil {
 		t.Fatalf("UpdateMatch (recalc trigger): %v", err)
 	}
@@ -235,18 +237,18 @@ func TestMarketSettlement_FixedOddsZeroSum(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
 	// 1. A guarantor-less market is created fine but rejects bets until a
 	// guarantor backs it.
-	bare, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	bare, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -260,14 +262,14 @@ func TestMarketSettlement_FixedOddsZeroSum(t *testing.T) {
 	}
 
 	// 2. Create a market backed by a sole guarantor.
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},
@@ -377,16 +379,16 @@ func TestMarketSettlement_GuarantorBuysOwnMarket(t *testing.T) {
 	adminID := createTestAdmin(t, pool)
 
 	matchSvc := newMatchService(pool)
-	marketSvc := elo.NewMarketService(pool)
+	marketSvc := market.NewMarketService(pool)
 
-	market, err := marketSvc.CreateMarket(ctx, elo.CreateMarketParams{
+	market, err := marketSvc.CreateMarket(ctx, market.CreateMarketParams{
 		TenantID:   blueMenTenantID,
 		ID:         newID(t),
 		MarketType: "match_winner",
 		StartsAt:   time.Now().Add(-time.Minute),
 		ClosesAt:   time.Now().Add(24 * time.Hour),
 		CreatedBy:  adminID,
-		MatchWinner: &elo.MatchWinnerCreateParams{
+		MatchWinner: &market.MatchWinnerCreateParams{
 			TargetPlayerIDs:   []idpkg.ID{playerA, playerB},
 			AllowOtherPlayers: true,
 		},

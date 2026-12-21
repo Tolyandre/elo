@@ -9,6 +9,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/yearreview"
 )
 
 func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersRequestObject) (ListPlayersResponseObject, error) {
@@ -476,11 +477,11 @@ func reviewCount(n int) *int {
 	return &n
 }
 
-func yearReviewWinRate(g *elo.ReviewWinRate) *YearReviewWinRate {
+func yearReviewWinRate(g *yearreview.ReviewWinRate) *YearReviewWinRate {
 	return &YearReviewWinRate{GameId: g.GameID, Wins: g.Wins, Matches: g.Matches, Percent: g.Percent}
 }
 
-func yearReviewShare(sh *elo.ReviewShare) *YearReviewShare {
+func yearReviewShare(sh *yearreview.ReviewShare) *YearReviewShare {
 	return &YearReviewShare{PlayerGames: sh.PlayerGames, CommunityGames: sh.CommunityGames, Percent: sh.Percent}
 }
 

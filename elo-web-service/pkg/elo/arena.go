@@ -3,6 +3,7 @@ package elo
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -10,6 +11,7 @@ import (
 	"github.com/tolyandre/elo-web-service/pkg/arenasettings"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/id"
+	"github.com/tolyandre/elo-web-service/pkg/realtime"
 	"github.com/tolyandre/elo-web-service/pkg/settlement"
 )
 
@@ -31,7 +33,7 @@ const (
 // to the tenant by migration 068. Its settlement history is the one the
 // epoch sweep re-settles (ADR-36). Never a read default: display reads take
 // their ?tenant='s main arena.
-var BlueMenArenaID = mustParseID("elo: blue men arena id", blueMenArenaIDUUID)
+var BlueMenArenaID = MustParseID("elo: blue men arena id", blueMenArenaIDUUID)
 
 // League kind names stored in arena settings and settlement rows. Defined in
 // pkg/settlement.
@@ -41,7 +43,7 @@ const (
 	LeagueElite   = settlement.LeagueElite
 )
 
-func mustParseID(what, s string) id.ID {
+func MustParseID(what, s string) id.ID {
 	parsed, err := id.Parse(s)
 	if err != nil {
 		panic(fmt.Sprintf("%s %q: %v", what, s, err))
@@ -151,7 +153,7 @@ type ArenaWriteOpts struct {
 type ArenaService struct {
 	Queries *db.Queries
 	Pool    *pgxpool.Pool
-	Hub     *Hub // nil-safe; used to nudge clients after background recalcs
+	Hub     *realtime.Hub // nil-safe; used to nudge clients after background recalcs
 	// Sweep re-settles the market ledger (and «Синие люди»'s match
 	// settlements) inside the caller's transaction — the main-arena drain's
 	// second stage (ADR-36 phase 6). Wired after construction: MatchService
@@ -159,7 +161,7 @@ type ArenaService struct {
 	Sweep ISettlementSweep
 }
 
-func NewArenaService(pool *pgxpool.Pool, hub *Hub) *ArenaService {
+func NewArenaService(pool *pgxpool.Pool, hub *realtime.Hub) *ArenaService {
 	return &ArenaService{Queries: db.New(pool), Pool: pool, Hub: hub}
 }
 
@@ -175,7 +177,7 @@ func tsPtr(ts pgtype.Timestamptz) *time.Time {
 	return &t
 }
 
-func textPtr(t pgtype.Text) *string {
+func TextPtr(t pgtype.Text) *string {
 	if !t.Valid {
 		return nil
 	}
@@ -185,7 +187,7 @@ func textPtr(t pgtype.Text) *string {
 
 func strPtr(s string) *string { return &s }
 
-func ptrText(s *string) pgtype.Text {
+func PtrText(s *string) pgtype.Text {
 	if s == nil {
 		return pgtype.Text{}
 	}
@@ -261,4 +263,12 @@ func arenaFromStaleRow(r db.ListStaleArenasRow) (Arena, error) {
 	return arenaFromParts(r.ID, r.Name, r.Settings, r.SettingsSchemaVersion,
 		r.GameID, r.TournamentID, r.TenantID, r.Camp, r.StartsAt, r.EndsAt, r.RecalcFrom, r.StaleAt,
 		r.DateFrom, r.DateTo, r.FilterGameIds, r.FilterTagIds)
+}
+
+// LeaguesEqual compares league lists field by field.
+func LeaguesEqual(a, b []arenasettings.League) bool {
+	return slices.EqualFunc(a, b, func(x, y arenasettings.League) bool {
+		return x.Kind == y.Kind && x.GoalGap == y.GoalGap &&
+			x.Matches6M == y.Matches6M && x.Matches2M == y.Matches2M
+	})
 }
