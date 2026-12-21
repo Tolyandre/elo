@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
-import { parseSwMessage } from "@/lib/sw-messages";
+import { parseSwMessage, type PageToSwMessage } from "@/lib/sw-messages";
 
 /**
  * Non-blocking header chip showing precache download progress while a new
@@ -57,20 +57,26 @@ export function SwUpdateChip() {
             });
         };
 
+        // The worker posts its progress as it goes, but a page that mounted
+        // mid-install (a refresh while an update was downloading) missed the
+        // burst — including the message carrying the total. Ask the worker for
+        // its current state so the chip resumes at the real percentage instead
+        // of spinning with no number for the rest of the install.
+        const trackInstall = (worker: ServiceWorker) => {
+            setProgress((p) => p ?? { done: 0, total: 0 });
+            watchInstallFailure(worker);
+            const query: PageToSwMessage = { type: "GET_PRECACHE_PROGRESS" };
+            worker.postMessage(query);
+        };
+
         navigator.serviceWorker
             .getRegistration()
             .then((reg) => {
-                if (reg?.installing) {
-                    setProgress((p) => p ?? { done: 0, total: 0 });
-                    watchInstallFailure(reg.installing);
-                }
+                if (reg?.installing) trackInstall(reg.installing);
                 // An install can also start after this tab mounted (the
                 // reloader's update check, another tab's checkForUpdate).
                 reg?.addEventListener("updatefound", () => {
-                    if (reg.installing) {
-                        setProgress((p) => p ?? { done: 0, total: 0 });
-                        watchInstallFailure(reg.installing);
-                    }
+                    if (reg.installing) trackInstall(reg.installing);
                 });
             })
             .catch(() => { /* no registration — nothing to show */ });
@@ -94,7 +100,10 @@ export function SwUpdateChip() {
     if (!progress) return null;
 
     const known = progress.total > 0;
-    const percent = known ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
+    // Floored: with ~600 entries, rounding shows "100%" from 99.5% — a single
+    // stalled file would read as a finished download while the install is
+    // still pending and the reload it promises is not coming yet.
+    const percent = known ? Math.min(100, Math.floor((progress.done / progress.total) * 100)) : null;
 
     return (
         <Popover>

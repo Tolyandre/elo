@@ -19,6 +19,11 @@ export type SwToPageMessage =
     /** A real network API read succeeded — clears the stale flag. */
     | { type: "api-network-ok"; url: string };
 
+/** Messages a page may post to the service worker (app/sw.ts). */
+export type PageToSwMessage =
+    /** Resend the current `sw-precache-progress` to the asking tabs (ignored when no install is running). */
+    | { type: "GET_PRECACHE_PROGRESS" };
+
 export function isApiMessageForBase(
     message: Extract<SwToPageMessage, { url: string }>,
     apiBase: string,

@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { SwUpdateChip } from "@/components/sw-update-chip";
-import { parseSwMessage } from "@/lib/sw-messages";
+import { parseSwMessage, type PageToSwMessage } from "@/lib/sw-messages";
 
 // jsdom has no service worker container; the chip only talks to this surface.
 class FakeServiceWorkerContainer extends EventTarget {
@@ -83,6 +83,31 @@ describe("SwUpdateChip", () => {
         await act(async () => {}); // flush getRegistration()
         expect(view.trigger()).not.toBeNull();
         expect(view.text()).not.toContain("%");
+        view.unmount();
+    });
+
+    it("never shows 100% while entries are still pending (floored, not rounded)", () => {
+        const view = renderChip();
+        // 573/574 rounds to 100: that read as a finished download while one
+        // stalled request kept the install pending.
+        sw.dispatch("message", { type: "sw-precache-progress", done: 573, total: 574 });
+        expect(view.text()).toContain("99%");
+        expect(view.text()).not.toContain("100%");
+        view.unmount();
+    });
+
+    it("asks a mid-install worker for its progress when the page mounted late", async () => {
+        const postMessage = vi.fn();
+        sw.installing = { scriptURL: "/sw.js", postMessage, addEventListener: () => {} };
+        const view = renderChip();
+        await act(async () => {}); // flush getRegistration()
+        await act(async () => {}); // ...and the state update it triggers
+        const query: PageToSwMessage = { type: "GET_PRECACHE_PROGRESS" };
+        expect(postMessage).toHaveBeenCalledWith(query);
+        // Until the worker answers the chip is indeterminate; then it resumes.
+        expect(view.text()).not.toContain("%");
+        sw.dispatch("message", { type: "sw-precache-progress", done: 84, total: 200 });
+        expect(view.text()).toContain("42%");
         view.unmount();
     });
 

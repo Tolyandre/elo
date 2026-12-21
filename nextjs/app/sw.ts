@@ -58,6 +58,13 @@ let installing = false;
 // nudge retries activation until the old worker is briefly idle. Idempotent.
 self.addEventListener("message", (event) => {
     if (event.data && event.data.type === "SKIP_WAITING") void self.skipWaiting();
+    // A page that loaded while an install was already under way (e.g. after a
+    // manual refresh) missed the progress burst — every message predates its
+    // listener — and would sit on an indeterminate spinner for the rest of the
+    // install. It asks for the current state instead.
+    if (event.data && event.data.type === "GET_PRECACHE_PROGRESS" && installing) {
+        notifyClients({ type: "sw-precache-progress", done: precacheDone, total: precacheTotal });
+    }
 });
 
 self.addEventListener("install", () => {
@@ -76,6 +83,31 @@ const progressPlugin: SerwistPlugin = {
             total: precacheTotal,
         });
         if (precacheTotal > 0 && precacheDone >= precacheTotal) installing = false;
+    },
+};
+
+// A precache fetch has no timeout of its own: one stalled request (a socket
+// that died silently on a mobile network) keeps the install event pending
+// forever. The chip already reads 100% at that point — it rounds, and one
+// entry out of ~600 is below half a percent — while the worker is still
+// "installing", so it never becomes the waiting worker SwUpdateReloader nudges
+// and no reload ever comes; a refresh shows the same install as a spinner
+// with no percentage. Abort a stalled fetch and retry it once, so the install
+// ends either complete or redundant (the chip dismisses, the next update
+// check starts over) instead of hanging. Install events only: the serving
+// path shares the strategy's plugins.
+const PRECACHE_REQUEST_TIMEOUT_MS = 60_000;
+const precacheRetriedRequests = new WeakSet<Request>();
+const precacheResiliencePlugin: SerwistPlugin = {
+    requestWillFetch: async ({ request, event }) => {
+        if (event.type !== "install" || typeof AbortSignal?.timeout !== "function") return request;
+        return new Request(request, { signal: AbortSignal.timeout(PRECACHE_REQUEST_TIMEOUT_MS) });
+    },
+    handlerDidError: async ({ error, event, request }) => {
+        if (event.type !== "install" || precacheRetriedRequests.has(request)) return undefined;
+        precacheRetriedRequests.add(request);
+        console.warn("Precache request failed; retrying once.", request.url, error);
+        return fetch(new Request(request, { signal: AbortSignal.timeout(PRECACHE_REQUEST_TIMEOUT_MS) }));
     },
 };
 
@@ -110,7 +142,7 @@ const serwist = new Serwist({
         // Pages are exported once per route; query params (/games/view?id=5) select
         // content client-side, so the precached HTML matches any query.
         ignoreURLParametersMatching: [/.*/],
-        plugins: [progressPlugin],
+        plugins: [progressPlugin, precacheResiliencePlugin],
     },
     runtimeCaching: [
         {
