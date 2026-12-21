@@ -22,7 +22,7 @@ aggregates for the same reader.
 `GET /players/{id}/year-review?tenant=&year=` (public read, `GetPlayerYearReview`)
 returns the player's statistics for one **UTC calendar year** over the
 tenant's feed, plus the years the page's switcher offers. The page is
-`/players/review?id=&tenant=&year=` (`nextjs/app/players/review/page.tsx`),
+`/players/year-review?id=&tenant=&year=` (`nextjs/app/players/year-review/page.tsx`),
 reached from the player profile's header. **The page's URL always names the
 year**: the profile's link carries the current one, and a URL whose `year` is
 missing or unreadable resolves to the current UTC year and is rewritten in

@@ -167,7 +167,7 @@ function PlayerProfileContent({ playerId, stats, tenantId, tenantName }: { playe
                 title={displayName}
                 action={tenantId ? (
                     <Button asChild size="sm" variant="outline">
-                        <Link href={`/players/review?id=${playerId}&tenant=${tenantId}&year=${new Date().getUTCFullYear()}`}>
+                        <Link href={`/players/year-review?id=${playerId}&tenant=${tenantId}&year=${new Date().getUTCFullYear()}`}>
                             <Sparkles /> Итоги года
                         </Link>
                     </Button>

@@ -10,7 +10,7 @@
 import type { Base58ID } from "@/lib/id";
 import type { YearReview } from "@/app/api/types";
 
-export type ReviewArt =
+export type YearReviewArt =
     | "cover"
     | "total"
     | "game"
@@ -30,10 +30,10 @@ export type ReviewArt =
     | "pike"
     | "finale";
 
-export type ReviewCard = {
+export type YearReviewCard = {
     /** Stable within one review — the deck keys and the tests read it. */
     id: string;
-    art: ReviewArt;
+    art: YearReviewArt;
     /** The small overline above the headline. */
     kicker: string;
     /** The big line of the card, fully formatted. */
@@ -52,7 +52,7 @@ export type ReviewCard = {
     celebrate?: boolean;
 };
 
-export type ReviewNames = {
+export type YearReviewNames = {
     playerName: string;
     tenantName: string | null;
     /** The player the «Марс» ratio is taken against. */
@@ -64,7 +64,7 @@ export type ReviewNames = {
 
 // One formatter per precision, made on first use: the deck formats every
 // frame of a count-up, at the precision of the number it lands on
-// (reviewDecimals).
+// (yearReviewDecimals).
 const numberFormats = new Map<number, Intl.NumberFormat>();
 const decimalSeparator = new Intl.NumberFormat("ru-RU").formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ",";
 
@@ -76,14 +76,14 @@ const MAX_YEAR = 2100;
  * The year a review URL names; the current UTC year when it names none (or
  * nonsense). The backend counts years in UTC, so the default follows suit.
  */
-export function resolveReviewYear(raw: string | null, now: Date = new Date()): number {
+export function resolveYearReviewYear(raw: string | null, now: Date = new Date()): number {
     const n = Number(raw);
     if (raw && Number.isInteger(n) && n >= MIN_YEAR && n <= MAX_YEAR) return n;
     return now.getUTCFullYear();
 }
 
 /** A number the way the cards show it: decimal comma, at most `decimals` digits (two by default). */
-export function formatReviewNumber(n: number, decimals = 2): string {
+export function formatYearReviewNumber(n: number, decimals = 2): string {
     let format = numberFormats.get(decimals);
     if (!format) numberFormats.set(decimals, (format = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: decimals })));
     return format.format(n);
@@ -95,8 +95,8 @@ export function formatReviewNumber(n: number, decimals = 2): string {
  * number it lands on, so a tally of matches never flips through "14,37" on
  * its way to 21.
  */
-export function reviewDecimals(n: number): number {
-    const shown = formatReviewNumber(n);
+export function yearReviewDecimals(n: number): number {
+    const shown = formatYearReviewNumber(n);
     const at = shown.indexOf(decimalSeparator);
     return at === -1 ? 0 : shown.length - at - 1;
 }
@@ -120,15 +120,15 @@ const timeNoun = (n: number) => plural(n, "раз", "раза", "раз");
 const genitiveParties = (n: number) => plural(n, "общей партии", "общих партий", "общих партий");
 const prepositionalParties = (n: number) => plural(n, "общей партии", "общих партиях", "общих партиях");
 
-const percent = (n: number) => `${formatReviewNumber(n)}%`;
+const percent = (n: number) => `${formatYearReviewNumber(n)}%`;
 
-export function buildReviewCards(review: YearReview, names: ReviewNames): ReviewCard[] {
+export function buildYearReviewCards(review: YearReview, names: YearReviewNames): YearReviewCard[] {
     const { year } = review;
     const total = review.total_matches;
     // A year without matches has nothing to show; the page renders its empty state.
     if (total === 0) return [];
 
-    const cards: ReviewCard[] = [
+    const cards: YearReviewCard[] = [
         {
             id: "cover",
             art: "cover",
@@ -142,7 +142,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             id: "total",
             art: "total",
             kicker: "За год",
-            headline: formatReviewNumber(total),
+            headline: formatYearReviewNumber(total),
             count: total,
             subject: partyNoun(total),
             caption: "сыграно — кооперативные тоже в зачёт",
@@ -157,7 +157,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             id: "most_played",
             art: "game",
             kicker: "Игра года",
-            headline: formatReviewNumber(g.matches),
+            headline: formatYearReviewNumber(g.matches),
             count: g.matches,
             subject: names.gameName(g.game_id),
             caption: "чаще всего на столе",
@@ -199,7 +199,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             id: "peak",
             art: "peak",
             kicker: "Пик рейтинга",
-            headline: formatReviewNumber(peak),
+            headline: formatYearReviewNumber(peak),
             count: peak,
             subject: "максимальный рейтинг за год",
             // The rating is the community's arena rating, so the card says whose.
@@ -246,8 +246,8 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
     }
     // The shares count titles — the games the player sat at, out of every
     // such title the community played. `lead` says which kind of games.
-    const share = (id: string, art: ReviewArt, kicker: string, what: string, lead: string) =>
-        (s: NonNullable<YearReview["euro_share"]>): ReviewCard => ({
+    const share = (id: string, art: YearReviewArt, kicker: string, what: string, lead: string) =>
+        (s: NonNullable<YearReview["euro_share"]>): YearReviewCard => ({
             id,
             art,
             kicker,
@@ -263,7 +263,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
 
     // A mathematician card names the game of the latest match at exactly its
     // score — with the game's box art, like the other game cards.
-    const scoreGameCard = (id: string, art: ReviewArt, kicker: string, score: number) => (g: NonNullable<YearReview["score_67_game"]>): ReviewCard => ({
+    const scoreGameCard = (id: string, art: YearReviewArt, kicker: string, score: number) => (g: NonNullable<YearReview["score_67_game"]>): YearReviewCard => ({
         id,
         art,
         kicker,
@@ -277,11 +277,11 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
 
     // The count cards: how many matches of the year something happened in —
     // or how many wins, for the cards that count those.
-    const scoreCard = (id: string, art: ReviewArt, kicker: string, caption: string, noun: (n: number) => string = partyNoun) => (n: number): ReviewCard => ({
+    const scoreCard = (id: string, art: YearReviewArt, kicker: string, caption: string, noun: (n: number) => string = partyNoun) => (n: number): YearReviewCard => ({
         id,
         art,
         kicker,
-        headline: formatReviewNumber(n),
+        headline: formatYearReviewNumber(n),
         count: n,
         subject: noun(n),
         caption,
@@ -299,7 +299,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
         art: "finale",
         celebrate: true,
         kicker: `${year} год`,
-        headline: formatReviewNumber(total),
+        headline: formatYearReviewNumber(total),
         count: total,
         subject: partyNoun(total),
         caption: "Спасибо за игры — до новых итогов",

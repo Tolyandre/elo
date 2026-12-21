@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildReviewCards, formatReviewNumber, resolveReviewYear, reviewDecimals, type ReviewNames } from "@/components/year-review/cards";
+import { buildYearReviewCards, formatYearReviewNumber, resolveYearReviewYear, yearReviewDecimals, type YearReviewNames } from "@/components/year-review/cards";
 import type { YearReview } from "@/app/api/types";
 import { pid } from "./test-utils";
 
@@ -9,7 +9,7 @@ const MISHA = pid("misha");
 const GAME = pid("game");
 const TENANT = pid("tenant");
 
-const names: ReviewNames = {
+const names: YearReviewNames = {
     playerName: "Игрок",
     tenantName: "Синие люди",
     referenceName: "Миша",
@@ -30,17 +30,17 @@ function review(overrides: Partial<YearReview> = {}): YearReview {
     };
 }
 
-describe("buildReviewCards", () => {
+describe("buildYearReviewCards", () => {
     it("makes no cards for a year without matches", () => {
-        expect(buildReviewCards(review(), names)).toEqual([]);
+        expect(buildYearReviewCards(review(), names)).toEqual([]);
     });
 
     it("keeps to the cover, the total and the finale when every other stat is degenerate", () => {
-        expect(buildReviewCards(review({ total_matches: 3 }), names).map((c) => c.id)).toEqual(["cover", "total", "finale"]);
+        expect(buildYearReviewCards(review({ total_matches: 3 }), names).map((c) => c.id)).toEqual(["cover", "total", "finale"]);
     });
 
     it("builds the whole deck in reading order", () => {
-        const cards = buildReviewCards(
+        const cards = buildYearReviewCards(
             review({
                 total_matches: 21,
                 most_played_game: { game_id: GAME, matches: 8 },
@@ -97,7 +97,7 @@ describe("buildReviewCards", () => {
 
     it("agrees the «раз» and the noun with the rival's numbers", () => {
         const caption = (outscored: number, matches: number) =>
-            buildReviewCards(review({ total_matches: 30, most_beaten_opponent: { player_id: ALICE, outscored, matches } }), names)
+            buildYearReviewCards(review({ total_matches: 30, most_beaten_opponent: { player_id: ALICE, outscored, matches } }), names)
                 .find((c) => c.id === "rival")?.caption;
         expect(caption(1, 12)).toBe("1 раз из 12 общих партий вы набрали очков больше, чем Алиса");
         expect(caption(2, 12)).toBe("2 раза из 12 общих партий вы набрали очков больше, чем Алиса");
@@ -108,7 +108,7 @@ describe("buildReviewCards", () => {
 
     it("agrees the «раз» and the noun with the nemesis's numbers", () => {
         const caption = (outscored: number, matches: number) =>
-            buildReviewCards(review({ total_matches: 30, nemesis: { player_id: MISHA, outscored, matches, percent: 50 } }), names)
+            buildYearReviewCards(review({ total_matches: 30, nemesis: { player_id: MISHA, outscored, matches, percent: 50 } }), names)
                 .find((c) => c.id === "nemesis")?.caption;
         expect(caption(1, 8)).toBe("Лишь 1 раз вы набрали очков больше из 8 общих партий");
         expect(caption(2, 8)).toBe("Лишь 2 раза вы набрали очков больше из 8 общих партий");
@@ -119,7 +119,7 @@ describe("buildReviewCards", () => {
     });
 
     it("agrees the community's single game with the coop share caption", () => {
-        const [coop] = buildReviewCards(
+        const [coop] = buildYearReviewCards(
             review({ total_matches: 2, coop_share: { player_games: 1, community_games: 1, percent: 100 } }),
             names,
         ).filter((c) => c.id === "coop");
@@ -128,7 +128,7 @@ describe("buildReviewCards", () => {
 
     it("carries the game's box art on the mathematician cards, like the other game cards", () => {
         const art = "https://example.com/box.jpg";
-        const [m42] = buildReviewCards(review({ total_matches: 3, score_42_game: { game_id: GAME } }), {
+        const [m42] = buildYearReviewCards(review({ total_matches: 3, score_42_game: { game_id: GAME } }), {
             ...names,
             gameImage: (id) => (id === GAME ? art : null),
         }).filter((c) => c.id === "m42");
@@ -139,7 +139,7 @@ describe("buildReviewCards", () => {
 
     it("shows the peak only with a settlement in the year, and rounds it as the profile does", () => {
         const peak = (maxRating?: number) =>
-            buildReviewCards(review({ total_matches: 3, max_rating: maxRating }), names).find((c) => c.id === "peak");
+            buildYearReviewCards(review({ total_matches: 3, max_rating: maxRating }), names).find((c) => c.id === "peak");
         expect(peak()).toBeUndefined();
         expect(peak(987.4)).toMatchObject({ headline: "987", count: 987 });
         expect(peak(987.6)).toMatchObject({ headline: "988", count: 988 });
@@ -150,13 +150,13 @@ describe("buildReviewCards", () => {
     });
 
     it("names no community on the peak card when the page knows none", () => {
-        const [card] = buildReviewCards(review({ total_matches: 3, max_rating: 100 }), { ...names, tenantName: null })
+        const [card] = buildYearReviewCards(review({ total_matches: 3, max_rating: 100 }), { ...names, tenantName: null })
             .filter((c) => c.id === "peak");
         expect(card.caption).toBeUndefined();
     });
 
     it("tells the reference player their «Марс» card is the yardstick", () => {
-        const [mars] = buildReviewCards(
+        const [mars] = buildYearReviewCards(
             review({
                 player_id: MISHA,
                 total_matches: 4,
@@ -169,7 +169,7 @@ describe("buildReviewCards", () => {
     });
 
     it("agrees the community's single game with the share caption", () => {
-        const [euro] = buildReviewCards(
+        const [euro] = buildYearReviewCards(
             review({ total_matches: 2, euro_share: { player_games: 1, community_games: 1, percent: 100 } }),
             names,
         ).filter((c) => c.id === "euro");
@@ -177,7 +177,7 @@ describe("buildReviewCards", () => {
     });
 
     it("agrees the noun with the count", () => {
-        const subject = (n: number) => buildReviewCards(review({ total_matches: n }), names)[1].subject;
+        const subject = (n: number) => buildYearReviewCards(review({ total_matches: n }), names)[1].subject;
         expect(subject(1)).toBe("партия");
         expect(subject(2)).toBe("партии");
         expect(subject(5)).toBe("партий");
@@ -188,7 +188,7 @@ describe("buildReviewCards", () => {
 
     it("agrees the wins with the count on the hunter's and the pike's cards", () => {
         const subjects = (n: number) =>
-            buildReviewCards(review({ total_matches: 30, st_patrick_score_20_matches: n, wins_by_one_point: n }), names)
+            buildYearReviewCards(review({ total_matches: 30, st_patrick_score_20_matches: n, wins_by_one_point: n }), names)
                 .filter((c) => c.id === "hunter" || c.id === "pike")
                 .map((c) => c.subject);
         expect(subjects(1)).toEqual(["победа", "победа"]);
@@ -199,41 +199,41 @@ describe("buildReviewCards", () => {
     });
 
     it("formats numbers the Russian way", () => {
-        const [best] = buildReviewCards(
+        const [best] = buildYearReviewCards(
             review({ total_matches: 6, best_winrate_game: { game_id: GAME, wins: 2, matches: 3, percent: 66.67 } }),
             names,
         ).filter((c) => c.id === "best");
         expect(best.headline).toBe("66,67%");
-        expect(formatReviewNumber(71.4329)).toBe("71,43");
-        expect(formatReviewNumber(20.57, 0)).toBe("21");
+        expect(formatYearReviewNumber(71.4329)).toBe("71,43");
+        expect(formatYearReviewNumber(20.57, 0)).toBe("21");
     });
 
     it("gives a count the decimals of the number it lands on", () => {
         // A tally is whole, and so is a rate that happens to be exact.
-        expect(reviewDecimals(21)).toBe(0);
-        expect(reviewDecimals(50)).toBe(0);
-        expect(reviewDecimals(33.3)).toBe(1);
-        expect(reviewDecimals(71.43)).toBe(2);
+        expect(yearReviewDecimals(21)).toBe(0);
+        expect(yearReviewDecimals(50)).toBe(0);
+        expect(yearReviewDecimals(33.3)).toBe(1);
+        expect(yearReviewDecimals(71.43)).toBe(2);
     });
 });
 
-describe("resolveReviewYear", () => {
+describe("resolveYearReviewYear", () => {
     const now = new Date("2026-12-31T23:30:00Z");
 
     it("takes the year the URL names", () => {
-        expect(resolveReviewYear("2024", now)).toBe(2024);
-        expect(resolveReviewYear("2100", now)).toBe(2100);
+        expect(resolveYearReviewYear("2024", now)).toBe(2024);
+        expect(resolveYearReviewYear("2100", now)).toBe(2100);
     });
 
     it("defaults to the current UTC year", () => {
-        expect(resolveReviewYear(null, now)).toBe(2026);
+        expect(resolveYearReviewYear(null, now)).toBe(2026);
         // 00:30 on 1 January in UTC+5 is still the old year in UTC.
-        expect(resolveReviewYear("", new Date("2026-12-31T20:30:00Z"))).toBe(2026);
+        expect(resolveYearReviewYear("", new Date("2026-12-31T20:30:00Z"))).toBe(2026);
     });
 
     it("falls back to the current year for anything out of range or unreadable", () => {
         for (const raw of ["1999", "2101", "abc", "2027.5", " "]) {
-            expect(resolveReviewYear(raw, now)).toBe(2026);
+            expect(resolveYearReviewYear(raw, now)).toBe(2026);
         }
     });
 });

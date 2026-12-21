@@ -64,7 +64,7 @@ vi.mock("@/components/tenant-chooser", () => ({
 
 // The card itself has its own tests; the page test is about what reaches it.
 vi.mock("@/components/year-review/card", () => ({
-    ReviewCardView: ({ card }: { card: { id: string; headline: string } }) => (
+    YearReviewCardView: ({ card }: { card: { id: string; headline: string } }) => (
         <p data-testid="review-card">{card.id}: {card.headline}</p>
     ),
 }));
@@ -72,7 +72,7 @@ vi.mock("@/components/year-review/card", () => ({
 vi.mock("sonner", async () => (await import("./test-utils")).mockSonnerModule());
 
 import { PageHeaderProvider, usePageHeaderContext } from "@/app/pageHeaderContext";
-import PlayerReviewPage from "@/app/players/review/page";
+import PlayerYearReviewPage from "@/app/players/year-review/page";
 import type { YearReview } from "@/app/api/types";
 
 // The real PageHeader ships its title and action up to the site header
@@ -108,7 +108,7 @@ async function renderPage() {
         root.render(
             <PageHeaderProvider>
                 <HeaderProbe />
-                <PlayerReviewPage />
+                <PlayerYearReviewPage />
             </PageHeaderProvider>,
         );
         // Let the page's fetch settle.

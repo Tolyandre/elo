@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { ReviewCardView } from "@/components/year-review/card";
-import type { ReviewCard } from "@/components/year-review/cards";
+import { YearReviewCardView } from "@/components/year-review/card";
+import type { YearReviewCard } from "@/components/year-review/cards";
 
 // A controllable clock for the count-up: the frames a card asks for wait
 // here until the test fires them at the moment of its choosing.
@@ -25,13 +25,13 @@ afterEach(() => {
 
 /** Mounts a card that counts up to `count` over the hook's 800 ms. */
 function mountCount(count: number, countSuffix?: string) {
-    const card: ReviewCard = { id: "total", art: "total", kicker: "За год", headline: String(count), count, countSuffix };
+    const card: YearReviewCard = { id: "total", art: "total", kicker: "За год", headline: String(count), count, countSuffix };
     const container = document.createElement("div");
     document.body.appendChild(container);
     let root!: ReturnType<typeof createRoot>;
     act(() => {
         root = createRoot(container);
-        root.render(<ReviewCardView card={card} />);
+        root.render(<YearReviewCardView card={card} />);
     });
     return {
         // Fires the pending frames at `ms` into the count-up and reads the
@@ -52,7 +52,7 @@ function mountCount(count: number, countSuffix?: string) {
     };
 }
 
-describe("ReviewCardView count-up", () => {
+describe("YearReviewCardView count-up", () => {
     it("counts a tally through whole numbers only", () => {
         const card = mountCount(21);
         expect(card.at(0)).toBe("0");

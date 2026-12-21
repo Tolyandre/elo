@@ -5,7 +5,7 @@
 // the meaning in text — so the root is aria-hidden.
 
 import type { ReactNode } from "react";
-import type { ReviewArt } from "./cards";
+import type { YearReviewArt } from "./cards";
 
 type ArtProps = { className?: string };
 
@@ -514,7 +514,7 @@ export function FinaleArt({ className }: ArtProps) {
     );
 }
 
-const ART: Record<ReviewArt, (props: ArtProps) => ReactNode> = {
+const ART: Record<YearReviewArt, (props: ArtProps) => ReactNode> = {
     cover: CoverArt,
     total: TotalArt,
     game: GameArt,
@@ -535,7 +535,7 @@ const ART: Record<ReviewArt, (props: ArtProps) => ReactNode> = {
     finale: FinaleArt,
 };
 
-export function ReviewArtView({ kind, className }: { kind: ReviewArt; className?: string }) {
+export function YearReviewArtView({ kind, className }: { kind: YearReviewArt; className?: string }) {
     const Component = ART[kind];
     return <Component className={className} />;
 }

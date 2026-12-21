@@ -20,11 +20,11 @@ import { useTenantScope } from '@/app/tenantScopeContext'
 import { useGames } from '@/app/gamesContext'
 import { useNameResolver } from '@/hooks/useNameResolver'
 import { useAsyncResource } from '@/hooks/useAsyncResource'
-import { buildReviewCards, resolveReviewYear, type ReviewCard } from '@/components/year-review/cards'
-import { ReviewDeck } from '@/components/year-review/deck'
-import { ReviewCardView } from '@/components/year-review/card'
+import { buildYearReviewCards, resolveYearReviewYear, type YearReviewCard } from '@/components/year-review/cards'
+import { YearReviewDeck } from '@/components/year-review/deck'
+import { YearReviewCardView } from '@/components/year-review/card'
 
-// The «Итоги года» page (ADR-40): /players/review?id=<player>&tenant=<tenant>&year=<year>.
+// The «Итоги года» page (ADR-40): /players/year-review?id=<player>&tenant=<tenant>&year=<year>.
 // The player and the community come from the URL like the profile's. The year
 // is resolved from the URL — the current one when it names none — and written
 // straight back, so the URL always names it: a copied link opens the same
@@ -55,10 +55,10 @@ function LoadingCard({ year }: { year: number }) {
     )
 }
 
-function ReviewPageContent() {
+function YearReviewPageContent() {
     const searchParams = useSearchParams()
     const id = toBase58ID(searchParams.get('id') ?? '')
-    const year = resolveReviewYear(searchParams.get('year'))
+    const year = resolveYearReviewYear(searchParams.get('year'))
     // A year the URL lacks or cannot read is written back in place —
     // replaced, not pushed: nothing was navigated to.
     const yearInURL = searchParams.get('year')
@@ -81,7 +81,7 @@ function ReviewPageContent() {
         (gameId: Base58ID) => games.find((g) => g.id === gameId)?.image_url ?? null,
         [games],
     )
-    const cards = useMemo(() => (review ? buildReviewCards(review, {
+    const cards = useMemo(() => (review ? buildYearReviewCards(review, {
         playerName: resolvePlayer(review.player_id),
         tenantName: tenant?.name ?? null,
         referenceName: resolvePlayer(review.terraforming_mars?.reference_player_id ?? ''),
@@ -150,7 +150,7 @@ function ReviewPageContent() {
     }
     // Below the controls, per card: the reading hint, which the finale yields
     // to its actions.
-    const renderFooter = (card: ReviewCard) => (
+    const renderFooter = (card: YearReviewCard) => (
         card.id === 'finale' ? (
             <div className="flex flex-wrap justify-center gap-2">
                 <Button asChild size="sm">
@@ -190,20 +190,20 @@ function ReviewPageContent() {
     return (
         <PageContainer width="form">
             {header}
-            <ReviewDeck
+            <YearReviewDeck
                 key={year}
                 cards={cards}
-                renderCard={(card) => <ReviewCardView card={card} />}
+                renderCard={(card) => <YearReviewCardView card={card} />}
                 renderFooter={renderFooter}
             />
         </PageContainer>
     )
 }
 
-export default function PlayerReviewPage() {
+export default function PlayerYearReviewPage() {
     return (
-        <Suspense fallback={<LoadingCard year={resolveReviewYear(null)} />}>
-            <ReviewPageContent />
+        <Suspense fallback={<LoadingCard year={resolveYearReviewYear(null)} />}>
+            <YearReviewPageContent />
         </Suspense>
     )
 }

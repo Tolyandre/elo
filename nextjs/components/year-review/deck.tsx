@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { ReviewCard } from "./cards";
+import type { YearReviewCard } from "./cards";
 
 // A swipe shorter than this (CSS px) is a tap or a scroll, not a step.
 const SWIPE_THRESHOLD = 48;
@@ -17,14 +17,14 @@ const SWIPE_THRESHOLD = 48;
  * the count-up. `cards` should be one review's; the page keys the deck by
  * year so switching years starts from the cover.
  */
-export function ReviewDeck({
+export function YearReviewDeck({
     cards,
     renderCard,
     renderFooter,
 }: {
-    cards: ReviewCard[];
-    renderCard: (card: ReviewCard) => ReactNode;
-    renderFooter?: (card: ReviewCard) => ReactNode;
+    cards: YearReviewCard[];
+    renderCard: (card: YearReviewCard) => ReactNode;
+    renderFooter?: (card: YearReviewCard) => ReactNode;
 }) {
     const [{ index, direction }, setView] = useState({ index: 0, direction: 1 });
     const swipeStart = useRef<number | null>(null);

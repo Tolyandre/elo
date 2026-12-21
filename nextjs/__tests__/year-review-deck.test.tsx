@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 
-import { ReviewDeck } from "@/components/year-review/deck";
-import type { ReviewCard } from "@/components/year-review/cards";
+import { YearReviewDeck } from "@/components/year-review/deck";
+import type { YearReviewCard } from "@/components/year-review/cards";
 
-function card(id: string): ReviewCard {
+function card(id: string): YearReviewCard {
     return { id, art: "total", kicker: id.toUpperCase(), headline: id };
 }
 const cards = [card("cover"), card("total"), card("finale")];
@@ -21,7 +21,7 @@ function renderDeck(withFooter = false) {
     act(() => {
         root = createRoot(container);
         root.render(
-            <ReviewDeck
+            <YearReviewDeck
                 cards={cards}
                 renderCard={(c) => <p data-testid="card">{c.headline}</p>}
                 renderFooter={withFooter ? (c) => (c.id === "finale" ? <p data-testid="footer">finale actions</p> : null) : undefined}
@@ -69,7 +69,7 @@ function swipe(container: HTMLElement, from: number, to: number) {
     });
 }
 
-describe("ReviewDeck", () => {
+describe("YearReviewDeck", () => {
     it("opens on the first card with nowhere to go back", () => {
         const deck = renderDeck();
         expect(deck.shown()).toBe("cover");
@@ -143,7 +143,7 @@ describe("ReviewDeck", () => {
         let root!: ReturnType<typeof createRoot>;
         act(() => {
             root = createRoot(container);
-            root.render(<ReviewDeck cards={[]} renderCard={() => null} />);
+            root.render(<YearReviewDeck cards={[]} renderCard={() => null} />);
         });
         expect(container.textContent).toBe("");
         act(() => root.unmount());

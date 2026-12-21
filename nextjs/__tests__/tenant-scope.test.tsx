@@ -163,7 +163,7 @@ describe("TenantScopeProvider resolution chain (ADR-36, explicit only)", () => {
     });
 
     it("writes the stored tenant into the URL on the year review (a shared link names its community)", () => {
-        state.pathname = "/players/review";
+        state.pathname = "/players/year-review";
         localStorage.setItem("current-tenant-id", JSON.stringify(BLUE_MEN));
 
         renderScope().unmount();

@@ -28,7 +28,7 @@ const TENANT_STORAGE_KEY = "current-tenant-id";
 // a shared link must name the community the numbers are read from.
 function pageHonorsTenant(pathname: string | null): boolean {
     const honorsPrefix = (prefix: string) => pathname?.startsWith(prefix) ?? false;
-    return pathname === "/" || honorsPrefix("/players/view") || honorsPrefix("/players/review") || pathname === "/new" || pathname === "/matches/edit";
+    return pathname === "/" || honorsPrefix("/players/view") || honorsPrefix("/players/year-review") || pathname === "/new" || pathname === "/matches/edit";
 }
 
 export type TenantScope = {
