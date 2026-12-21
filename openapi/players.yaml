@@ -915,6 +915,13 @@ YearReview:
     st_patrick_score_20_matches:
       type: integer
       description: >-
-        Matches of «Охота на змей» (St. Patrick) the player finished with a
-        score of exactly 20 — the «Славный охотник» card. Omitted when zero.
+        Matches of «Охота на змей» (St. Patrick) the player won with a score
+        of exactly 20 — the «Славный охотник» card. Omitted when zero.
+    wins_by_one_point:
+      type: integer
+      description: >-
+        The «Щука» card — competitive matches the player won with the second
+        place exactly 1 point behind. A match whose scores are all 0 or 1 is
+        left out: there the score says no more than who won, so its 1:0 is a
+        plain win. Omitted when zero.
   required: [player_id, player_name, tenant_id, year, available_years, total_matches]

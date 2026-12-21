@@ -1456,8 +1456,10 @@ export interface components {
             score_42_game?: components["schemas"]["YearReviewScoreGame"];
             /** @description Competitive matches the player finished with a score of exactly 0. Omitted when zero. */
             zero_score_matches?: number;
-            /** @description Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero. */
+            /** @description Matches of «Охота на змей» (St. Patrick) the player won with a score of exactly 20 — the «Славный охотник» card. Omitted when zero. */
             st_patrick_score_20_matches?: number;
+            /** @description The «Щука» card — competitive matches the player won with the second place exactly 1 point behind. A match whose scores are all 0 or 1 is left out: there the score says no more than who won, so its 1:0 is a plain win. Omitted when zero. */
+            wins_by_one_point?: number;
         };
         YearReviewGameCount: {
             game_id: components["schemas"]["Base58ID"];

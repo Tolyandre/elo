@@ -72,6 +72,7 @@ type YearReviewStats struct {
 	Score42Game        *ReviewScoreGame `json:"score_42_game,omitempty"`
 	ZeroScoreMatches   int              `json:"zero_score_matches,omitempty"`
 	StPatrickScore20   int              `json:"st_patrick_score_20_matches,omitempty"`
+	WinsByOnePoint     int              `json:"wins_by_one_point,omitempty"`
 }
 
 // ReviewGameCount names a game and how many times the player played it.
@@ -211,6 +212,7 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		score42       *reviewMatch
 		zeros         int
 		hunts         int
+		pikeWins      int
 		// The shares count titles: a game is in its set however many matches
 		// were played at it.
 		euroGames, myEuroGames     = reviewGameSet{}, reviewGameSet{}
@@ -220,9 +222,14 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 	for _, m := range byMatch {
 		var mine float64
 		hasPlayer, hasReference := false, false
+		// rest is the best score of everyone else at the table: the second
+		// place behind a sole leader. Alone, it is below any score.
+		rest := math.Inf(-1)
 		for _, p := range m.players {
 			if p.player == opts.PlayerID {
 				hasPlayer, mine = true, p.score
+			} else {
+				rest = math.Max(rest, p.score)
 			}
 			if p.player == opts.ReferenceID {
 				hasReference = true
@@ -271,14 +278,15 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 			continue
 		}
 		plays[m.game]++
-		top := m.players[0].score
-		for _, p := range m.players[1:] {
-			if p.score > top {
-				top = p.score
-			}
-		}
-		if mine == top {
+		// A win is the top score, a shared one included: nobody scored higher.
+		if mine >= rest {
 			wins[m.game]++
+		}
+		// The «Щука» tally: a win with the second place exactly one point
+		// behind. A match scored only in 0 and 1 says no more than who won,
+		// so its 1:0 is a plain win.
+		if mine-rest == 1 && !reviewScoresAreWinOnly(m.players) {
+			pikeWins++
 		}
 
 		// The mathematicians: the latest match at exactly the score names its
@@ -292,9 +300,9 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		if mine == 0 {
 			zeros++
 		}
-		// The «Славный охотник» tally: a match of the hunt's game at exactly
-		// 20 points.
-		if m.game == opts.StPatrickGameID && mine == 20 {
+		// The «Славный охотник» tally: a win of the hunt's game at exactly 20
+		// points — the card counts wins, like «Щука».
+		if m.game == opts.StPatrickGameID && mine == 20 && mine >= rest {
 			hunts++
 		}
 
@@ -314,7 +322,7 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		}
 	}
 
-	out := YearReviewStats{TotalMatches: total, ZeroScoreMatches: zeros, StPatrickScore20: hunts}
+	out := YearReviewStats{TotalMatches: total, ZeroScoreMatches: zeros, StPatrickScore20: hunts, WinsByOnePoint: pikeWins}
 	if game, n, ok := maxReviewCount(gamePlays); ok {
 		out.MostPlayedGame = &ReviewGameCount{GameID: game, Matches: n}
 	}
@@ -351,6 +359,18 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 func reviewMatchLater(m, latest *reviewMatch) bool {
 	return latest == nil || m.date.After(latest.date) ||
 		(m.date.Equal(latest.date) && m.id < latest.id)
+}
+
+// reviewScoresAreWinOnly reports whether every score of the match is 0 or 1:
+// the shape of a game where the score means nothing and the 1 only names the
+// winner.
+func reviewScoresAreWinOnly(players []reviewParticipant) bool {
+	for _, p := range players {
+		if p.score != 0 && p.score != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // reviewPairwise is the player's record against one opponent over their

@@ -57,12 +57,13 @@ describe("buildReviewCards", () => {
                 score_42_game: { game_id: GAME },
                 zero_score_matches: 5,
                 st_patrick_score_20_matches: 1,
+                wins_by_one_point: 2,
             }),
             names,
         );
         expect(cards.map((c) => c.id)).toEqual([
             "cover", "total", "most_played", "best", "worst", "peak", "rival", "nemesis",
-            "mars", "euro", "tricks", "coop", "m67", "m42", "zero", "hunter", "finale",
+            "mars", "euro", "tricks", "coop", "m67", "m42", "zero", "hunter", "pike", "finale",
         ]);
         const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
 
@@ -87,8 +88,10 @@ describe("buildReviewCards", () => {
         // The mathematicians name a game, not a count, and carry its box art.
         expect(byId.m67).toMatchObject({ kicker: "Осуждающий математик", headline: "Покорение Марса", subject: "ровно 67 очков", caption: "вы завершили партию с мемным счётом", game: { id: GAME, imageUrl: null } });
         expect(byId.m42).toMatchObject({ kicker: "Добрый математик", headline: "Покорение Марса", subject: "ровно 42 очка", caption: "вы завершили партию с мемным счётом", game: { id: GAME, imageUrl: null } });
-        expect(byId.zero).toMatchObject({ kicker: "Вышел в ноль", headline: "5", caption: "с точным нулём в графе очков" });
-        expect(byId.hunter).toMatchObject({ kicker: "Славный охотник", headline: "1", count: 1, subject: "партия", caption: "в «Охоте на змей» со счётом ровно 20" });
+        expect(byId.zero).toMatchObject({ kicker: "Вышел в ноль", headline: "5", subject: "партий", caption: "с точным нулём в графе очков" });
+        // The hunter's and the pike's cards count wins, the zero card matches.
+        expect(byId.hunter).toMatchObject({ kicker: "Славный охотник", headline: "1", count: 1, subject: "победа", caption: "в «Охоте на змей» со счётом ровно 20" });
+        expect(byId.pike).toMatchObject({ kicker: "Щука", headline: "2", count: 2, subject: "победы", caption: "с отрывом ровно в 1 очко от второго места" });
         expect(byId.finale).toMatchObject({ kicker: "2026 год", headline: "21", subject: "партия", celebrate: true });
     });
 
@@ -181,6 +184,18 @@ describe("buildReviewCards", () => {
         expect(subject(11)).toBe("партий");
         expect(subject(21)).toBe("партия");
         expect(subject(22)).toBe("партии");
+    });
+
+    it("agrees the wins with the count on the hunter's and the pike's cards", () => {
+        const subjects = (n: number) =>
+            buildReviewCards(review({ total_matches: 30, st_patrick_score_20_matches: n, wins_by_one_point: n }), names)
+                .filter((c) => c.id === "hunter" || c.id === "pike")
+                .map((c) => c.subject);
+        expect(subjects(1)).toEqual(["победа", "победа"]);
+        expect(subjects(2)).toEqual(["победы", "победы"]);
+        expect(subjects(5)).toEqual(["побед", "побед"]);
+        expect(subjects(21)).toEqual(["победа", "победа"]);
+        expect(subjects(22)).toEqual(["победы", "победы"]);
     });
 
     it("formats numbers the Russian way", () => {

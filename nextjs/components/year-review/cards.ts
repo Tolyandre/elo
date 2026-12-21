@@ -27,6 +27,7 @@ export type ReviewArt =
     | "m42"
     | "zero"
     | "hunter"
+    | "pike"
     | "finale";
 
 export type ReviewCard = {
@@ -109,6 +110,7 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 const partyNoun = (n: number) => plural(n, "партия", "партии", "партий");
+const winNoun = (n: number) => plural(n, "победа", "победы", "побед");
 const pointNoun = (n: number) => plural(n, "очко", "очка", "очков");
 const timeNoun = (n: number) => plural(n, "раз", "раза", "раз");
 // «Общие партии» in the two cases the pairwise captions put them: after «из»
@@ -273,19 +275,23 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
     if (review.score_67_game) cards.push(scoreGameCard("m67", "m67", "Осуждающий математик", 67)(review.score_67_game));
     if (review.score_42_game) cards.push(scoreGameCard("m42", "m42", "Добрый математик", 42)(review.score_42_game));
 
-    // The count cards: how many matches of the year something happened in.
-    const scoreCard = (id: string, art: ReviewArt, kicker: string, caption: string) => (n: number): ReviewCard => ({
+    // The count cards: how many matches of the year something happened in —
+    // or how many wins, for the cards that count those.
+    const scoreCard = (id: string, art: ReviewArt, kicker: string, caption: string, noun: (n: number) => string = partyNoun) => (n: number): ReviewCard => ({
         id,
         art,
         kicker,
         headline: formatReviewNumber(n),
         count: n,
-        subject: partyNoun(n),
+        subject: noun(n),
         caption,
     });
     if (review.zero_score_matches) cards.push(scoreCard("zero", "zero", "Вышел в ноль", "с точным нулём в графе очков")(review.zero_score_matches));
     if (review.st_patrick_score_20_matches) {
-        cards.push(scoreCard("hunter", "hunter", "Славный охотник", "в «Охоте на змей» со счётом ровно 20")(review.st_patrick_score_20_matches));
+        cards.push(scoreCard("hunter", "hunter", "Славный охотник", "в «Охоте на змей» со счётом ровно 20", winNoun)(review.st_patrick_score_20_matches));
+    }
+    if (review.wins_by_one_point) {
+        cards.push(scoreCard("pike", "pike", "Щука", "с отрывом ровно в 1 очко от второго места", winNoun)(review.wins_by_one_point));
     }
 
     cards.push({

@@ -87,6 +87,7 @@ type yearReviewJSON struct {
 		Score42Game      *reviewScoreGameJSON `json:"score_42_game"`
 		ZeroScoreMatches *int                 `json:"zero_score_matches"`
 		StPatrickScore20 *int                 `json:"st_patrick_score_20_matches"`
+		WinsByOnePoint   *int                 `json:"wins_by_one_point"`
 	} `json:"data"`
 }
 
@@ -271,9 +272,9 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	// the denominator only.
 	add(gameEuro2, map[idpkg.ID]float64{alice: 5, bob: 3}, reviewAt(time.August, 7, 10))
 	// Two matches of one trick-taking game with Кара: one title in the
-	// share, two in the total.
+	// share, two in the total. The second is won by one point — a «Щука».
 	add(gameTricks, map[idpkg.ID]float64{me: 30, cara: 10}, reviewAt(time.August, 8, 10))
-	add(gameTricks, map[idpkg.ID]float64{me: 9, cara: 3}, reviewAt(time.August, 9, 10))
+	add(gameTricks, map[idpkg.ID]float64{me: 4, cara: 3}, reviewAt(time.August, 9, 10))
 	// «Охота на змей» x2 with Кара: at exactly 20 the first is a hunt, at 21
 	// the second is not.
 	add(gameSnakes, map[idpkg.ID]float64{me: 20, cara: 10}, reviewAt(time.August, 10, 10))
@@ -353,7 +354,11 @@ func TestYearReview_StatsCacheAndInvalidation(t *testing.T) {
 	if want := (reviewScoreGameJSON{GameID: wire(gameB)}); d.Score42Game == nil || *d.Score42Game != want {
 		t.Errorf("score_42_game = %+v, want %+v", d.Score42Game, want)
 	}
-	for name, got := range map[string]*int{"zero_score": d.ZeroScoreMatches, "st_patrick_score_20": d.StPatrickScore20} {
+	for name, got := range map[string]*int{
+		"zero_score":          d.ZeroScoreMatches,
+		"st_patrick_score_20": d.StPatrickScore20,
+		"wins_by_one_point":   d.WinsByOnePoint,
+	} {
 		if got == nil || *got != 1 {
 			t.Errorf("%s_matches = %v, want 1", name, got)
 		}

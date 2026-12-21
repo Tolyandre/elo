@@ -2511,7 +2511,7 @@ type YearReview struct {
 	// Score67Game The «Осуждающий математик» card — the game of the latest match the player finished with a score of exactly 67. Omitted without such a match.
 	Score67Game *YearReviewScoreGame `json:"score_67_game,omitempty"`
 
-	// StPatrickScore20Matches Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero.
+	// StPatrickScore20Matches Matches of «Охота на змей» (St. Patrick) the player won with a score of exactly 20 — the «Славный охотник» card. Omitted when zero.
 	StPatrickScore20Matches *int `json:"st_patrick_score_20_matches,omitempty"`
 
 	// TenantId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
@@ -2525,6 +2525,9 @@ type YearReview struct {
 
 	// TricksShare The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none.
 	TricksShare *YearReviewShare `json:"tricks_share,omitempty"`
+
+	// WinsByOnePoint The «Щука» card — competitive matches the player won with the second place exactly 1 point behind. A match whose scores are all 0 or 1 is left out: there the score says no more than who won, so its 1:0 is a plain win. Omitted when zero.
+	WinsByOnePoint *int `json:"wins_by_one_point,omitempty"`
 
 	// WorstWinrateGame The lowest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever lost; when it would be the same single game as the best, only one of the two is present.
 	WorstWinrateGame *YearReviewWinRate `json:"worst_winrate_game,omitempty"`

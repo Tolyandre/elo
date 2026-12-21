@@ -47,7 +47,8 @@ client resolves names and box art from the catalogs (`useNameResolver`,
 | `coop_share` | The «Командный игрок» card: the same for cooperative play — the player's distinct games played in a **coop match** out of the distinct games anyone in the feed played in a coop match. The mode is the match's: a game is a coop game when it was played in coop mode, whatever its catalog entry says. |
 | `score_67_game`, `score_42_game` | The «Осуждающий математик» / «Добрый математик» cards: the game of the **latest** match the player finished with a score of **exactly** 67 / 42 — latest by match date, a same date by the smaller match id. The cards name the game and carry its box art; they count nothing. |
 | `zero_score_matches` | Competitive matches finished with a score of exactly 0. |
-| `st_patrick_score_20_matches` | Matches of «Охота на змей» (St. Patrick) finished with a score of exactly 20 — the «Славный охотник» card. |
+| `st_patrick_score_20_matches` | Matches of «Охота на змей» (St. Patrick) **won** with a score of exactly 20 — the «Славный охотник» card, counting wins like «Щука». |
+| `wins_by_one_point` | The «Щука» card: competitive matches won with the **second place exactly 1 point behind** — the second place is the best score of everyone else at the table, so a shared top never qualifies. A match whose every score is 0 or 1 is left out: some games score only who won, and their 1:0 is a plain win. |
 
 The feed is the tenant's: the openness rule at the match date, the same
 predicate the tenant feed uses (ADR-36).
@@ -165,8 +166,10 @@ changes, a stored review of the old shape still decodes into the new one —
 with the new fields empty — and would be served as a half-empty deck until
 some later write happened to invalidate it. So a change of the shape ships
 with a schema migration that bumps the counter once (migration 089 retired
-the first shape): no stored row survives the deploy, and the next read of
-each review recomputes it.
+the first shape, 090 the one before `wins_by_one_point` — and before
+«Славный охотник» came to count wins rather than matches: a changed meaning
+retires the stored rows the same way): no stored row survives the deploy,
+and the next read of each review recomputes it.
 
 ### Well-known rows are not deletable
 

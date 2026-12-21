@@ -404,6 +404,36 @@ export function HunterArt({ className }: ArtProps) {
     );
 }
 
+/** «Щука»: the pike, teeth bared, one point short of its prey. */
+export function PikeArt({ className }: ArtProps) {
+    const spots: Point[] = [[100, 70], [128, 78], [84, 82], [144, 70], [110, 90], [74, 70]];
+    return (
+        <Art className={className}>
+            <Ground y={120} rx={100} />
+            <circle cx={64} cy={38} r={3} fill={CREAM} opacity="0.45" />
+            <circle cx={76} cy={26} r={2} fill={CREAM} opacity="0.35" />
+            <circle cx={52} cy={24} r={1.6} fill={CREAM} opacity="0.3" />
+            {/* The dorsal and the anal fin sit far back, as a pike's do; the body covers their roots. */}
+            <path d="M90 61C86 50 70 50 54 74Z" fill={GREEN_DARK} />
+            <path d="M56 90C68 112 86 112 92 102Z" fill={GREEN_DARK} />
+            {/* The body, mouth open: the notch at the snout is the bite. */}
+            <path d="M198 68C180 60 154 57 120 58C88 58 60 66 42 78L20 58Q34 82 18 106L42 90C62 98 94 102 128 100C158 99 180 96 196 86L174 78Z" fill={GREEN} />
+            <path d="M150 90C146 100 132 102 126 94Z" fill={GREEN_DARK} />
+            <path d="M162 62C154 72 154 84 162 94" stroke={GREEN_DARK} strokeWidth="2.5" fill="none" />
+            {spots.map(([cx, cy]) => (
+                <ellipse key={`${cx}-${cy}`} cx={cx} cy={cy} rx="7" ry="3.5" fill={CREAM} opacity="0.3" />
+            ))}
+            <circle cx="177" cy="68" r="4.5" fill={CREAM} />
+            <circle cx="178" cy="68" r="2.2" fill={INK} />
+            {/* The teeth, off the two jaws and into the bite. */}
+            <path d="M179.4 75.8L183.1 74.2 183.1 79.6ZM187.1 72.6L190.8 71 190.8 76.4ZM193.8 69.8L197.5 68.2 197.5 73.6ZM182.2 81L186 82.4 185.8 77ZM189.3 83.5L193.1 84.9 192.9 79.5Z" fill={CREAM} />
+            <text x="222" y="82" textAnchor="middle" fontSize="24" fontWeight="800" fill={SUN} fontFamily="inherit" transform="rotate(10 222 82)">1</text>
+            <Spark x={150} y={28} size={0.8} color={LILAC} />
+            <Spark x={214} y={36} color={CREAM} />
+        </Art>
+    );
+}
+
 /** «Пик рейтинга»: the summit of the year, a flag on top and the trail up to it. */
 export function PeakArt({ className }: ArtProps) {
     return (
@@ -501,6 +531,7 @@ const ART: Record<ReviewArt, (props: ArtProps) => ReactNode> = {
     m42: M42Art,
     zero: ZeroArt,
     hunter: HunterArt,
+    pike: PikeArt,
     finale: FinaleArt,
 };
 

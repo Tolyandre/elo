@@ -123,6 +123,7 @@ func TestComputeYearReview_Stats(t *testing.T) {
 	//   - the coop match is a euro title of mine → the coop share is 1 of 1;
 	//   - «Марс»: one match with me and Миша, one with Миша only → 1 to 2;
 	//   - one zero score; the coop zeros never count;
+	//   - one «Щука»: the 6:5 with Алиса in game B;
 	//   - no exact 67 or 42 → both mathematician cards hidden.
 	rows := reviewRows(
 		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 10, testAlice: 5, testBob: 5}},                               // win; +alice +bob
@@ -137,7 +138,7 @@ func TestComputeYearReview_Stats(t *testing.T) {
 		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 2, testMisha: 5}},                                            // loss; -misha
 		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 1, testMisha: 4}},                                            // loss; -misha
 		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 4, testMisha: 4}},                                            // shared top: a win; pairwise tied
-		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 6, testAlice: 5}},                                            // win; +alice
+		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 6, testAlice: 5}},                                            // win by one point — a «Щука»; +alice
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, scores: map[id.ID]float64{testMe: 5, testAlice: 6, testBob: 3}}, // -alice +bob
 		fixtureMatch{game: testGameEuro2, tags: []id.ID{testTagEuro, testTagTrick}, scores: map[id.ID]float64{testAlice: 6, testBob: 3}},
 		fixtureMatch{game: testGameEuro, tags: []id.ID{testTagEuro}, coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0, testBob: 0, testMisha: 0}},
@@ -158,6 +159,7 @@ func TestComputeYearReview_Stats(t *testing.T) {
 		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50},
 		CoopShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
 		ZeroScoreMatches:   1,
+		WinsByOnePoint:     1,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("review =\n%s\nwant\n%s", reviewJSON(t, got), reviewJSON(t, want))
@@ -579,11 +581,13 @@ func TestComputeYearReview_StPatrickScore20(t *testing.T) {
 		return fixtureMatch{game: testGameSnakes, scores: map[id.ID]float64{testMe: mine, testAlice: other}}
 	}
 
-	// Exactly 20 counts, whatever the others scored; a neighbouring score, a
-	// 20 elsewhere and a 20 of someone else's do not.
+	// Exactly 20 counts when it wins the match — a shared top included, like
+	// every win of the review. A 20 that lost does not, nor does a
+	// neighbouring score, a 20 elsewhere or a 20 of someone else's.
 	got := computeYearReview(reviewRows(
 		snakes(20, 5),
-		snakes(20, 30),
+		snakes(20, 20), // a shared top: a win
+		snakes(20, 30), // lost at exactly 20
 		snakes(19, 0),
 		snakes(21, 0),
 		snakes(200, 0),
@@ -599,6 +603,52 @@ func TestComputeYearReview_StPatrickScore20(t *testing.T) {
 	got = computeYearReview(reviewRows(snakes(21, 5)), testReviewOptions())
 	if got.StPatrickScore20 != 0 {
 		t.Errorf("StPatrickScore20 = %d, want 0", got.StPatrickScore20)
+	}
+}
+
+// The «Щука» card counts wins by exactly one point over the second place —
+// the best of everyone else at the table — and leaves out the matches whose
+// every score is 0 or 1: there the 1 only names the winner.
+func TestComputeYearReview_WinsByOnePoint(t *testing.T) {
+	// One match of mine: my score first, then the other players'.
+	match := func(mine float64, others ...float64) fixtureMatch {
+		scores := map[id.ID]float64{testMe: mine}
+		for i, score := range others {
+			scores[id.ID("opponent-"+string(rune('A'+i)))] = score
+		}
+		return fixtureMatch{game: testGameA, scores: scores}
+	}
+	tests := []struct {
+		name string
+		play fixtureMatch
+		want int
+	}{
+		{name: "a one-point win", play: match(6, 5), want: 1},
+		{name: "the second of three a point behind", play: match(10, 9, 4), want: 1},
+		{name: "two tied a point behind", play: match(10, 9, 9), want: 1},
+		{name: "a fractional point", play: match(1.5, 0.5), want: 1},
+		{name: "a point below zero", play: match(0, -1), want: 1},
+		{name: "a wider win", play: match(7, 5)},
+		{name: "a shared top", play: match(6, 6)},
+		{name: "a one-point loss", play: match(5, 6)},
+		{name: "alone at the table: no second place", play: match(6)},
+		// A match scored only in 0 and 1: a game where the score means
+		// nothing, and the 1 only says who won.
+		{name: "a win-only 1:0", play: match(1, 0)},
+		{name: "a win-only match of three", play: match(1, 0, 0)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := computeYearReview(reviewRows(tt.play), testReviewOptions()); got.WinsByOnePoint != tt.want {
+				t.Errorf("WinsByOnePoint = %d, want %d", got.WinsByOnePoint, tt.want)
+			}
+		})
+	}
+
+	// A year counts every pike of it.
+	got := computeYearReview(reviewRows(match(6, 5), match(10, 9, 9), match(1, 0)), testReviewOptions())
+	if got.WinsByOnePoint != 2 {
+		t.Errorf("WinsByOnePoint over three matches = %d, want 2", got.WinsByOnePoint)
 	}
 }
 
@@ -626,12 +676,13 @@ func TestYearReviewStatsJSONRoundTrip(t *testing.T) {
 		Score42Game:        &ReviewScoreGame{GameID: game},
 		ZeroScoreMatches:   1,
 		StPatrickScore20:   1,
+		WinsByOnePoint:     2,
 	}
 	raw, err := json.Marshal(full)
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	for _, name := range []string{"max_rating", "coop_share", "score_67_game", "score_42_game", "st_patrick_score_20_matches"} {
+	for _, name := range []string{"max_rating", "coop_share", "score_67_game", "score_42_game", "st_patrick_score_20_matches", "wins_by_one_point"} {
 		if !strings.Contains(string(raw), `"`+name+`"`) {
 			t.Errorf("the wire JSON has no %q:\n%s", name, raw)
 		}

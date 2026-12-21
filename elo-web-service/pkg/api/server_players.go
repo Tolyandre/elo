@@ -422,6 +422,7 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 		TotalMatches:            stats.TotalMatches,
 		ZeroScoreMatches:        reviewCount(stats.ZeroScoreMatches),
 		StPatrickScore20Matches: reviewCount(stats.StPatrickScore20),
+		WinsByOnePoint:          reviewCount(stats.WinsByOnePoint),
 	}
 	if g := stats.MostPlayedGame; g != nil {
 		out.MostPlayedGame = &YearReviewGameCount{GameId: g.GameID, Matches: g.Matches}
