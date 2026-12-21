@@ -107,12 +107,6 @@ export function DelegationInviteDialog({ open, onOpenChange }: { open: boolean; 
         return () => clearTimeout(timer);
     }, [status, onOpenChange]);
 
-    const tenantNote = !tenantReady
-        ? null
-        : tenant
-          ? <>Игрок сразу попадёт в сообщество «{tenant.name}».</>
-          : "Сообщество не выбрано — после входа игроку предложат выбрать его самому. Выберите сообщество в шапке, чтобы он попал сразу в нужное.";
-
     return (
         <Dialog
             open={open}
@@ -125,9 +119,8 @@ export function DelegationInviteDialog({ open, onOpenChange }: { open: boolean; 
                 <DialogHeader>
                     <DialogTitle>Вход по QR-коду</DialogTitle>
                     <DialogDescription>
-                        Игрок отсканирует код камерой телефона и войдёт
-                        {delegatedName ? <> как «{delegatedName}»</> : " без Google-аккаунта"}. Такой вход не даёт
-                        прав редактирования; после выхода понадобится новый код.
+                        Приглашённый игрок сможет участвовать в ставках и подсчёте очков за столом. Такой вход не даёт
+                        прав редактирования. Если игрок разлогинится, то понадобится новый код.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -166,7 +159,6 @@ export function DelegationInviteDialog({ open, onOpenChange }: { open: boolean; 
                             <Label>Игрок</Label>
                             <PlayerCombobox value={playerId} onChange={setPlayerId} />
                         </div>
-                        {tenantNote && <p className="text-sm text-muted-foreground">{tenantNote}</p>}
                         <DialogFooter>
                             <Button onClick={issue} disabled={!playerId || issuing}>
                                 {issuing ? <Spinner /> : <QrCode />}
