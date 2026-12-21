@@ -235,12 +235,15 @@ export function BracketView({
         ));
 
     return (
-        <div className="overflow-x-auto pb-2 -mx-1 px-1">
+        <div data-slot="bracket-scroll" className="min-[1048px]:full-bleed overflow-x-auto pb-2">
             {/* A click anywhere but a player row clears the selection; the
                 rows stopPropagation, so this only sees clicks past them. */}
             <div
                 ref={contentRef}
-                className="relative flex min-w-max items-stretch gap-8"
+                // `w-fit mx-auto` centres a bracket narrower than the page;
+                // once it outgrows the track, `min-w-max` keeps it at its
+                // natural width and the auto margins collapse to zero.
+                className="relative flex min-w-max w-fit mx-auto items-stretch gap-8"
                 onClick={() => setSelected(null)}
             >
                 <ConnectorLayer paths={paths} highlight={highlight?.conns} />

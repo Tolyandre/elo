@@ -521,7 +521,9 @@ Feeds from the tournaments context (already preloaded for the match form).
   edit).
 - `running`/`completed`: the **bracket** — a column per round, grouped into
   stacked track bands (Победители over Проигравшие, the grand final to the
-  right of both); promotion lines connect each seat's source slot (anchored
+  right of both). The bracket breaks out of the site's width-capped shell to
+  the full viewport width and scrolls horizontally when it is wider still;
+  the rest of the page stays in the shell. Promotion lines connect each seat's source slot (anchored
   at the standings row of its place) to the destination seat row. Lines
   into one destination column descend in per-connector lanes (parallel
   descents run side by side instead of merging); the WB→LB drops

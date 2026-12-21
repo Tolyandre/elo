@@ -204,6 +204,28 @@
   --sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Breaks an element out of the centred root shell (app/layout.tsx) to the
+   full viewport width. Only for content wider than the shell (brackets), on
+   a wrapper that scrolls on its own. Apply it from the breakpoint where the
+   shell is actually capped (its max-w-5xl plus the two p-3 insets = 1048px):
+   below that the shell is full width already and the breakout would only eat
+   the side inset. */
+@utility full-bleed {
+  margin-inline: calc(50% - 50vw);
+  /* The shell's p-3 inset plus a little slack for the scrollbar overshoot
+     clipped below (up to ~8px a side). */
+  padding-inline: calc(var(--spacing) * 4);
+}
+
+/* `50vw` counts the vertical scrollbar, so a full-bleed element overshoots
+   the layout viewport by its width and would start a page-level horizontal
+   scroll; its own padding covers the clipped sliver. */
+@media (width >= 1048px) {
+  html {
+    overflow-x: clip;
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

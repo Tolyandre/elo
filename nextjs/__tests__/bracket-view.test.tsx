@@ -103,6 +103,12 @@ describe("BracketView", () => {
         expect(headings).toEqual(["Тур 1", "Финал"]);
     });
 
+    it("breaks out of the page shell to the viewport on its own scroll wrapper", () => {
+        const container = render(<BracketView bracket={bracket} />);
+        const scroller = container.querySelector<HTMLElement>('[data-slot="bracket-scroll"]');
+        expect(scroller?.className.split(" ")).toEqual(expect.arrayContaining(["min-[1048px]:full-bleed", "overflow-x-auto"]));
+    });
+
     it("renders slot cards with game name, status and seated players", () => {
         const container = render(<BracketView bracket={bracket} />);
         expect(container.textContent).toContain("Стол 1");
