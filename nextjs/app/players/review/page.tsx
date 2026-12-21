@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense, useCallback, useMemo } from 'react'
+import { Suspense, useCallback, useEffect, useMemo } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Link2, Sparkles } from 'lucide-react'
@@ -25,8 +25,10 @@ import { ReviewDeck } from '@/components/year-review/deck'
 import { ReviewCardView } from '@/components/year-review/card'
 
 // The «Итоги года» page (ADR-40): /players/review?id=<player>&tenant=<tenant>&year=<year>.
-// The player and the community come from the URL like the profile's; the year
-// defaults to the current one and is switched from the header.
+// The player and the community come from the URL like the profile's. The year
+// is resolved from the URL — the current one when it names none — and written
+// straight back, so the URL always names it: a copied link opens the same
+// year for whoever follows it. The header's switcher changes it.
 
 function YearSwitcher({ years, year, onChange }: { years: number[]; year: number; onChange: (year: string) => void }) {
     return (
@@ -57,6 +59,13 @@ function ReviewPageContent() {
     const searchParams = useSearchParams()
     const id = toBase58ID(searchParams.get('id') ?? '')
     const year = resolveReviewYear(searchParams.get('year'))
+    // A year the URL lacks or cannot read is written back in place —
+    // replaced, not pushed: nothing was navigated to.
+    const yearInURL = searchParams.get('year')
+    useEffect(() => {
+        if (yearInURL === String(year)) return
+        setUrlQuery((params) => params.set('year', String(year)), 'replace')
+    }, [yearInURL, year])
     const { ready, tenantId, tenant, playerHref } = useTenantScope()
     const { resolvePlayer, resolveGame } = useNameResolver()
     const { games } = useGames()

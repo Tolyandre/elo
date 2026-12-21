@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -123,11 +123,58 @@ async function renderPage() {
     };
 }
 
+// The clock is pinned: a review URL without a year resolves to the current
+// UTC year, which the page then writes into the address.
+const NOW = new Date("2026-06-15T12:00:00Z");
+
 describe("player review page", () => {
+    // The page reads the query through the mocked useSearchParams, but writes
+    // it through the real History API — so a test sets both.
+    const setSearch = (search: string) => {
+        state.search = search;
+        window.history.replaceState(null, "", `/?${search}`);
+    };
+
     beforeEach(() => {
-        state.search = "id=p1ayerone&tenant=tenant1&year=2026";
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(NOW);
+        setSearch("id=p1ayerone&tenant=tenant1&year=2026");
         state.tenantId = "tenant1";
         state.fetches = [];
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("writes the year into a URL that names none, so a copied link keeps it", async () => {
+        setSearch("id=p1ayerone&tenant=tenant1");
+        state.review = review({ total_matches: 12 });
+        const page = await renderPage();
+        const params = new URLSearchParams(window.location.search);
+        expect(params.get("year")).toBe("2026");
+        // The rest of the address is kept as it was.
+        expect(params.get("id")).toBe("p1ayerone");
+        expect(params.get("tenant")).toBe("tenant1");
+        expect(state.fetches).toEqual([2026]);
+        page.unmount();
+    });
+
+    it("replaces a year it cannot read with the one it shows", async () => {
+        setSearch("id=p1ayerone&tenant=tenant1&year=1999");
+        state.review = review({ total_matches: 12 });
+        const page = await renderPage();
+        expect(new URLSearchParams(window.location.search).get("year")).toBe("2026");
+        page.unmount();
+    });
+
+    it("leaves a year the URL already names alone", async () => {
+        const search = "id=p1ayerone&tenant=tenant1&year=2024";
+        setSearch(search);
+        state.review = review({ year: 2024, total_matches: 12 });
+        const page = await renderPage();
+        expect(window.location.search).toBe(`?${search}`);
+        page.unmount();
     });
 
     it("asks for the year and the tenant the URL names and shows the deck from its cover", async () => {

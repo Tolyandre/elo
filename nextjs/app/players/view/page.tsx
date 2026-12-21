@@ -162,12 +162,12 @@ function PlayerProfileContent({ playerId, stats, tenantId, tenantName }: { playe
     return (
         <PageContainer width="wide">
             <BackButton href="/" />
-            {/* The «Итоги года» deck (ADR-40) is tenant-scoped like the rest of the page; without a community the chooser shows instead of this view. */}
+            {/* The «Итоги года» deck (ADR-40) is tenant-scoped like the rest of the page; without a community the chooser shows instead of this view. Its link names the current year from the start — the review page keeps whatever year it shows in the address. */}
             <PageHeader
                 title={displayName}
                 action={tenantId ? (
                     <Button asChild size="sm" variant="outline">
-                        <Link href={`/players/review?id=${playerId}&tenant=${tenantId}`}>
+                        <Link href={`/players/review?id=${playerId}&tenant=${tenantId}&year=${new Date().getUTCFullYear()}`}>
                             <Sparkles /> Итоги года
                         </Link>
                     </Button>
