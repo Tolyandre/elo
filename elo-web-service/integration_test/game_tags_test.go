@@ -4,10 +4,15 @@ package integration_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/tolyandre/elo-web-service/pkg/db"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
+	idpkg "github.com/tolyandre/elo-web-service/pkg/id"
 )
 
 // TestTagLifecycleAndGameAttachment covers the tag vocabulary and its
@@ -131,6 +136,117 @@ func TestTagLifecycleAndGameAttachment(t *testing.T) {
 	}
 	if joinCount != 0 {
 		t.Fatalf("game_tag rows after tag delete = %d, want 0 (cascade)", joinCount)
+	}
+}
+
+// arenaStaleMark reads an arena's place in the dirty queue: the stale mark and
+// the date its recalculation starts from — nil for a full recalculation.
+func arenaStaleMark(t *testing.T, pool *pgxpool.Pool, arenaID idpkg.ID) (stale, recalcFrom *time.Time) {
+	t.Helper()
+	if err := pool.QueryRow(context.Background(), `SELECT stale_at, recalc_from FROM arenas WHERE id = $1`, arenaID).Scan(&stale, &recalcFrom); err != nil {
+		t.Fatalf("read the stale mark of arena %s: %v", arenaID, err)
+	}
+	return stale, recalcFrom
+}
+
+// arenaSettlementCount is the number of settlement rows an arena holds.
+func arenaSettlementCount(t *testing.T, pool *pgxpool.Pool, arenaID idpkg.ID) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM arena_settlements WHERE arena_id = $1`, arenaID).Scan(&n); err != nil {
+		t.Fatalf("count the settlements of arena %s: %v", arenaID, err)
+	}
+	return n
+}
+
+// TestDeleteTag_MarksTagFilteredArenasStale covers the stale mark a deleted
+// tag owes. The cascade detaches it from every game, so every arena whose
+// filter names a tag holds another set of matches from then on: the arena goes
+// to the dirty queue for a full recalculation, the same conservative mark
+// AddGameTag and RemoveGameTag leave (ADR-24), and the drain brings its
+// settlements to the new match set.
+func TestDeleteTag_MarksTagFilteredArenasStale(t *testing.T) {
+	pool, cleanup := setupTestDB(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	editor := createNamedTestUser(t, pool, "tag-arena-editor", "Редактор теговой арены")
+	router := setupRouter(pool)
+	actor := createTestAdmin(t, pool)
+
+	// The game goes through the API: that is what creates its own arena, the
+	// untouched control below.
+	gameID := string(newID(t))
+	if w := doJSON(t, router, http.MethodPost, "/games", editor, `{"id":"`+gameID+`","name":"Теговая игра"}`); w.Code != http.StatusOK {
+		t.Fatalf("create the game: %d %s", w.Code, w.Body.String())
+	}
+	tagSvc := newTagService(pool)
+	tag, err := tagSvc.CreateTag(ctx, newID(t), "аренный тег", actor)
+	if err != nil {
+		t.Fatalf("CreateTag: %v", err)
+	}
+	if err := tagSvc.AddGameTag(ctx, idpkg.ID(gameID), tag.ID); err != nil {
+		t.Fatalf("AddGameTag: %v", err)
+	}
+
+	// An arena for every game carrying the tag.
+	body := `{"name":"Теговая арена","filter":{"game_ids":[],"tag_ids":["` + string(tag.ID) + `"]},"settings":{"starting_rating":1000,"catch_up":{"earned_min":2,"earned_max":64,"tau":100},"leagues":[]}}`
+	w := doJSON(t, router, http.MethodPost, "/arenas", editor, body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("create the arena: %d %s", w.Code, w.Body.String())
+	}
+	var created struct {
+		Data struct {
+			Id string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	arenaID, err := idpkg.ParseTolerant(created.Data.Id)
+	if err != nil {
+		t.Fatalf("parse the arena id: %v", err)
+	}
+
+	// A match of the tagged game: the write drains the arena synchronously,
+	// and both players are settled in it.
+	p1 := createTestPlayer(t, pool, "Тег1")
+	p2 := createTestPlayer(t, pool, "Тег2")
+	if _, err := newMatchService(pool).AddMatch(ctx, blueMenTenantID, idpkg.ID(gameID), map[idpkg.ID]float64{p1: 100, p2: 50}, time.Now(), newMatchOpts(t)); err != nil {
+		t.Fatalf("AddMatch: %v", err)
+	}
+	if n := arenaSettlementCount(t, pool, arenaID); n != 2 {
+		t.Fatalf("the arena holds %d settlements before the delete, want 2", n)
+	}
+	if stale, _ := arenaStaleMark(t, pool, arenaID); stale != nil {
+		t.Fatalf("the arena is stale after the match write's drain: %v", stale)
+	}
+
+	// The delete detaches the tag from the game, which empties the arena's
+	// match set: it is queued for a full recalculation.
+	if _, err := tagSvc.DeleteTag(ctx, tag.ID, actor); err != nil {
+		t.Fatalf("DeleteTag: %v", err)
+	}
+	stale, recalcFrom := arenaStaleMark(t, pool, arenaID)
+	if stale == nil {
+		t.Fatalf("the arena is up to date after its tag was deleted: its settlements are left on the old match set")
+	}
+	if recalcFrom != nil {
+		t.Fatalf("the arena's recalc_from = %v, want a full recalculation", recalcFrom)
+	}
+	// The mark stays with the tag-conditioned arenas: the game's own arena
+	// filters by game and is up to date.
+	if stale, _ := arenaStaleMark(t, pool, gameArenaID(t, pool, idpkg.ID(gameID))); stale != nil {
+		t.Fatalf("the game arena is stale after the tag was deleted: %v", stale)
+	}
+
+	// The drain replays the arena to its new match set: nothing is left.
+	drainArenas(t, pool)
+	if stale, _ := arenaStaleMark(t, pool, arenaID); stale != nil {
+		t.Fatalf("the arena is stale after the drain: %v", stale)
+	}
+	if n := arenaSettlementCount(t, pool, arenaID); n != 0 {
+		t.Fatalf("the arena keeps %d settlements after the drain, want 0: no game carries the tag", n)
 	}
 }
 

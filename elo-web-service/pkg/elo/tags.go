@@ -116,13 +116,18 @@ func (s *TagService) DeleteTag(ctx context.Context, tagID id.ID, actor id.ID) (d
 		return db.Tag{}, ErrWellKnownTagDeleteForbidden
 	}
 	// DeleteTag returns the deleted row, so the audit event captures the name
-	// without a pre-read. The join rows go with it via ON DELETE CASCADE.
+	// without a pre-read. The join rows go with it via ON DELETE CASCADE — and
+	// that changes which matches a tag-conditioned arena sees, so the same
+	// recalculation mark as on attach/detach is left for the background worker.
 	var deleted db.Tag
 	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
 		var derr error
 		deleted, derr = q.DeleteTag(ctx, tagID)
 		if derr != nil {
 			return derr
+		}
+		if err := s.Arenas.MarkTagFilteredArenasStale(ctx, q); err != nil {
+			return err
 		}
 		return RecordAuditEvent(ctx, q, actor, audit.EntityTag, audit.ActionDeleted, tagID, audit.KindEntity, audit.NewEntityDetails(deleted.Name))
 	})
