@@ -65,6 +65,8 @@ Gotchas: the Go module is `elo-web-service/`, so always `go ... -C elo-web-servi
 - **The UI language is Russian**, aria-labels included, and every new route goes into `nextjs/lib/offline/routes.ts` — the precache check fails the build otherwise.
 - **Tests ship with the change:** Go unit tests beside the code (`*_test.go`), integration tests in `elo-web-service/integration_test/` (sequential by design — no `t.Parallel`), Vitest under `nextjs/__tests__/`.
 - **Conventions:** Go is `gofmt`-formatted with lowercase package names; TypeScript/React uses ESLint, functional components and kebab-case route folders.
+- **Finished work is committed, without asking:** once a task is done and its checks pass, commit what you changed — never leave it in the working tree or ask whether to commit — unless the user says otherwise for that task, and name the resulting commit in the final message. A failure your change caused is fixed first; a check that fails or cannot run for an unrelated reason doesn't hold the commit back — report it instead.
+- **Commit or amend:** a change that belongs to the same piece of work as the commit at `HEAD` amends it — its message too, when the change calls for it — but only while no remote branch contains it (`git branch -r --contains HEAD` prints nothing); everything else is a new commit (message conventions below). Stage the files you changed by path and leave other uncommitted changes alone. Committing never includes pushing: push only when asked.
 
 ## Commits, PRs, secrets
 
