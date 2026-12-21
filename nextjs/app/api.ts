@@ -10,6 +10,7 @@ export * from "./api/clubs";
 export * from "./api/games";
 export * from "./api/matches";
 export * from "./api/markets";
+export * from "./api/offline";
 export * from "./api/players";
 export * from "./api/settings";
 export * from "./api/tables";
