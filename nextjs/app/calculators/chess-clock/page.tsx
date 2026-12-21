@@ -1,11 +1,11 @@
 "use client"
 
 import React, { useState, useEffect } from "react"
-import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useLocalStorage } from "@/hooks/useLocalStorage"
 import { useWakeLock } from "@/hooks/useWakeLock"
 import { Button } from "@/components/ui/button"
-import { Pause, ArrowLeft, Lightbulb, LightbulbOff } from "lucide-react"
+import { Pause } from "lucide-react"
 import { PageHeader } from "@/app/pageHeaderContext"
 import {
     type ChessClockState,
@@ -23,8 +23,8 @@ import { TimerLayout, PauseMenu, SetupScreen } from "./components"
 export default function ChessClockPage() {
     const [state, setState] = useLocalStorage<ChessClockState>(LS_KEY, INITIAL_STATE)
     const [nowMs, setNowMs] = useState(() => Date.now())
-    const [showNav, setShowNav] = useState(false)
     const wakeLock = useWakeLock()
+    const router = useRouter()
 
     // Tick interval for display
     useEffect(() => {
@@ -33,13 +33,14 @@ export default function ChessClockPage() {
         return () => clearInterval(id)
     }, [state.phase])
 
-    // Auto-acquire when game starts, release when returning to setup
+    // The screen stays awake for the whole game (playing and paused); the
+    // lock is only released when returning to setup or leaving the page.
     const { acquire, release } = wakeLock;
     useEffect(() => {
-        if (state.phase === "playing") {
-            acquire()
-        } else if (state.phase === "setup") {
+        if (state.phase === "setup") {
             release()
+        } else {
+            acquire()
         }
     }, [state.phase, acquire, release])
 
@@ -65,14 +66,19 @@ export default function ChessClockPage() {
         })
     }
 
-    function handleEndTurn(i: number) {
+    // Tapping a sector passes the turn to that player. Tapping the active
+    // player's own sector moves the turn to the next one in order.
+    function handlePassTurn(target: number) {
+        if (state.phase !== "playing") return
         const now = Date.now()
         const N = state.players.length
+        if (N === 0) return
+        const current = state.activePlayerIndex
+        const next = target === current ? (current + 1) % N : target
         const newBaseTimers = [...state.baseTimersMs]
-        newBaseTimers[i] = getTimerMs(state, i, now)
+        newBaseTimers[current] = getTimerMs(state, current, now)
         const newTurnsPlayed = [...state.turnsPlayed]
-        newTurnsPlayed[i] += 1
-        const next = (i + 1) % N
+        newTurnsPlayed[current] += 1
         if (state.mode === "countdown" && newTurnsPlayed[next] > 0) {
             newBaseTimers[next] += state.incrementMs
         }
@@ -83,7 +89,6 @@ export default function ChessClockPage() {
             activePlayerIndex: next,
             activeSince: now,
         })
-        setShowNav(false)
     }
 
     function handlePause() {
@@ -102,18 +107,15 @@ export default function ChessClockPage() {
             totalBaseMs: getTotalMs(state, now),
             totalSince: null,
         })
-        setShowNav(false)
     }
 
     function handleResume() {
         const now = Date.now()
         setState({ ...state, phase: "playing", activeSince: now, totalSince: now })
-        setShowNav(false)
     }
 
     function handleRestart() {
         setState(INITIAL_STATE)
-        setShowNav(false)
     }
 
     function handleAdjustTimer(i: number, deltaMs: number) {
@@ -144,15 +146,15 @@ export default function ChessClockPage() {
                     <TimerLayout
                         state={state}
                         nowMs={nowMs}
-                        onEndTurn={handleEndTurn}
-                        onTap={() => setShowNav((v) => !v)}
+                        onPassTurn={handlePassTurn}
                     />
 
-                    {/* Center pause button */}
+                    {/* Center pause button — the only control on the clock face */}
                     <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                         <Button
                             variant="outline"
                             size="icon"
+                            aria-label="Пауза"
                             className="pointer-events-auto w-14 h-14 rounded-full shadow-lg bg-background/90 backdrop-blur-sm border-2"
                             disabled={state.phase === "paused"}
                             onClick={(e) => {
@@ -163,35 +165,6 @@ export default function ChessClockPage() {
                             <Pause className="h-6 w-6" />
                         </Button>
                     </div>
-
-                    {/* Collapsible nav bar — shown on background tap */}
-                    {showNav && (
-                        <div
-                            className="absolute top-0 left-0 right-0 z-20 bg-background/95 backdrop-blur-sm border-b flex items-center justify-between px-3 py-2 gap-2"
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <Link
-                                href="/calculators"
-                                className="flex items-center gap-1.5 text-sm font-medium hover:text-foreground/80 transition-colors"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                                Калькуляторы
-                            </Link>
-                            {wakeLock.supported && (
-                                <Button
-                                    variant={wakeLock.enabled ? "default" : "outline"}
-                                    size="sm"
-                                    className="gap-1.5 text-xs"
-                                    onClick={wakeLock.toggle}
-                                >
-                                    {wakeLock.enabled
-                                        ? <Lightbulb className="h-3.5 w-3.5" />
-                                        : <LightbulbOff className="h-3.5 w-3.5" />}
-                                    Экран не выключается
-                                </Button>
-                            )}
-                        </div>
-                    )}
                 </div>
             </div>
 
@@ -200,6 +173,7 @@ export default function ChessClockPage() {
                 state={state}
                 onResume={handleResume}
                 onRestart={handleRestart}
+                onQuit={() => router.push("/calculators")}
                 onAdjustTimer={handleAdjustTimer}
                 onSetActive={handleSetActive}
             />

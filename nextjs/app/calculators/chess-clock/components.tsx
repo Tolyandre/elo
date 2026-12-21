@@ -26,6 +26,7 @@ import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import {
     GripVertical,
+    ArrowLeft,
     ChevronUp,
     ChevronDown,
     Play,
@@ -50,16 +51,14 @@ export function PlayerSector({
     timerMs,
     isActive,
     isCountdown,
-    onEndTurn,
-    onTap,
+    onPassTurn,
 }: {
     player: PlayerConfig
     rotation: number
     timerMs: number
     isActive: boolean
     isCountdown: boolean
-    onEndTurn: () => void
-    onTap: () => void
+    onPassTurn: () => void
 }) {
     const isNegative = isCountdown && timerMs < 0
     const is90 = rotation === 90 || rotation === -90
@@ -74,7 +73,7 @@ export function PlayerSector({
                 borderWidth: 3,
                 borderStyle: "solid",
             }}
-            onClick={onTap}
+            onClick={onPassTurn}
         >
             <div
                 className="flex flex-col items-center gap-3 px-4 text-center"
@@ -102,19 +101,6 @@ export function PlayerSector({
                 >
                     {formatTime(timerMs)}
                 </div>
-                {isActive && (
-                    <Button
-                        size="lg"
-                        className="text-sm px-6 mt-1"
-                        style={{ backgroundColor: player.color, borderColor: player.color }}
-                        onClick={(e) => {
-                            e.stopPropagation()
-                            onEndTurn()
-                        }}
-                    >
-                        Конец хода
-                    </Button>
-                )}
             </div>
         </div>
     )
@@ -129,13 +115,11 @@ export function PlayerSector({
 export function TimerLayout({
     state,
     nowMs,
-    onEndTurn,
-    onTap,
+    onPassTurn,
 }: {
     state: ChessClockState
     nowMs: number
-    onEndTurn: (i: number) => void
-    onTap: () => void
+    onPassTurn: (i: number) => void
 }) {
     const { players, mode } = state
     const N = players.length
@@ -154,8 +138,7 @@ export function TimerLayout({
                         timerMs={getTimerMs(state, i, nowMs)}
                         isActive={i === state.activePlayerIndex}
                         isCountdown={mode === "countdown"}
-                        onEndTurn={() => onEndTurn(i)}
-                        onTap={onTap}
+                        onPassTurn={() => onPassTurn(i)}
                     />
                 ))}
             </div>
@@ -182,8 +165,7 @@ export function TimerLayout({
                         timerMs={getTimerMs(state, i, nowMs)}
                         isActive={i === state.activePlayerIndex}
                         isCountdown={mode === "countdown"}
-                        onEndTurn={() => onEndTurn(i)}
-                        onTap={onTap}
+                        onPassTurn={() => onPassTurn(i)}
                     />
                 ))}
             </div>
@@ -196,8 +178,7 @@ export function TimerLayout({
                         timerMs={getTimerMs(state, i, nowMs)}
                         isActive={i === state.activePlayerIndex}
                         isCountdown={mode === "countdown"}
-                        onEndTurn={() => onEndTurn(i)}
-                        onTap={onTap}
+                        onPassTurn={() => onPassTurn(i)}
                     />
                 ))}
             </div>
@@ -212,6 +193,7 @@ export function PauseMenu({
     state,
     onResume,
     onRestart,
+    onQuit,
     onAdjustTimer,
     onSetActive,
 }: {
@@ -219,6 +201,7 @@ export function PauseMenu({
     state: ChessClockState
     onResume: () => void
     onRestart: () => void
+    onQuit: () => void
     onAdjustTimer: (i: number, deltaMs: number) => void
     onSetActive: (i: number) => void
 }) {
@@ -308,6 +291,10 @@ export function PauseMenu({
                             Заново
                         </Button>
                     </div>
+                    <Button variant="ghost" className="w-full" onClick={onQuit}>
+                        <ArrowLeft className="h-4 w-4 mr-1.5" />
+                        К калькуляторам
+                    </Button>
                 </DialogContent>
             </Dialog>
 
