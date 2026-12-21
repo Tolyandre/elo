@@ -13,28 +13,53 @@ import (
 )
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, allow_editing, google_oauth_user_id, google_oauth_user_name)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (id, allow_editing, auth_type, auth_subject, name, player_id, delegated_by_user_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
 type CreateUserParams struct {
-	ID                  id.ID  `json:"id"`
-	AllowEditing        bool   `json:"allow_editing"`
-	GoogleOauthUserID   string `json:"google_oauth_user_id"`
-	GoogleOauthUserName string `json:"google_oauth_user_name"`
+	ID                id.ID       `json:"id"`
+	AllowEditing      bool        `json:"allow_editing"`
+	AuthType          string      `json:"auth_type"`
+	AuthSubject       pgtype.Text `json:"auth_subject"`
+	Name              string      `json:"name"`
+	PlayerID          *id.ID      `json:"player_id"`
+	DelegatedByUserID *id.ID      `json:"delegated_by_user_id"`
 }
 
+// A provider-backed account carries auth_type + auth_subject + name; a
+// delegated one carries auth_type = 'delegated', its player, its granter and
+// the name it was granted under (ADR-43).
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (id.ID, error) {
 	row := q.db.QueryRow(ctx, createUser,
 		arg.ID,
 		arg.AllowEditing,
-		arg.GoogleOauthUserID,
-		arg.GoogleOauthUserName,
+		arg.AuthType,
+		arg.AuthSubject,
+		arg.Name,
+		arg.PlayerID,
+		arg.DelegatedByUserID,
 	)
 	var id id.ID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteDelegatedUsersByPlayer = `-- name: DeleteDelegatedUsersByPlayer :execrows
+DELETE FROM users
+WHERE auth_type = 'delegated' AND player_id = $1::uuid
+`
+
+// A delegated account without its player is meaningless (its whole identity
+// is "this player, on this granter's word"), so deleting the player deletes
+// them; provider-backed accounts are merely unlinked (ON DELETE SET NULL).
+func (q *Queries) DeleteDelegatedUsersByPlayer(ctx context.Context, playerID id.ID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDelegatedUsersByPlayer, playerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteUser = `-- name: DeleteUser :exec
@@ -47,82 +72,122 @@ func (q *Queries) DeleteUser(ctx context.Context, argID id.ID) error {
 	return err
 }
 
-const getUser = `-- name: GetUser :one
-SELECT
-    id,
-    allow_editing,
-    google_oauth_user_id,
-    google_oauth_user_name,
-    player_id,
-    legacy_int_id
-FROM users
-WHERE id = $1
+const deleteUserSessions = `-- name: DeleteUserSessions :exec
+DELETE FROM auth_sessions
+WHERE user_id = $1
 `
 
-func (q *Queries) GetUser(ctx context.Context, argID id.ID) (User, error) {
-	row := q.db.QueryRow(ctx, getUser, argID)
-	var i User
+// Ends every session of a user — the revoke of a delegated account (ADR-43);
+// the account row and its audit trail stay.
+func (q *Queries) DeleteUserSessions(ctx context.Context, userID id.ID) error {
+	_, err := q.db.Exec(ctx, deleteUserSessions, userID)
+	return err
+}
+
+const getDelegatedUser = `-- name: GetDelegatedUser :one
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+FROM user_accounts
+WHERE auth_type = 'delegated'
+  AND player_id = $1::uuid
+  AND delegated_by_user_id = $2::uuid
+`
+
+type GetDelegatedUserParams struct {
+	PlayerID  id.ID `json:"player_id"`
+	CreatedBy id.ID `json:"created_by"`
+}
+
+// The one delegated account of a (player, granter) pair (ADR-43).
+func (q *Queries) GetDelegatedUser(ctx context.Context, arg GetDelegatedUserParams) (UserAccount, error) {
+	row := q.db.QueryRow(ctx, getDelegatedUser, arg.PlayerID, arg.CreatedBy)
+	var i UserAccount
 	err := row.Scan(
 		&i.ID,
 		&i.AllowEditing,
-		&i.GoogleOauthUserID,
-		&i.GoogleOauthUserName,
+		&i.AuthType,
+		&i.AuthSubject,
+		&i.Name,
 		&i.PlayerID,
 		&i.LegacyIntID,
+		&i.DelegatedByUserID,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
-const getUserByGoogleOAuthUserID = `-- name: GetUserByGoogleOAuthUserID :one
-SELECT
-    id,
-    allow_editing,
-    google_oauth_user_id,
-    google_oauth_user_name,
-    player_id,
-    legacy_int_id
-FROM users
-WHERE google_oauth_user_id = $1
+const getUser = `-- name: GetUser :one
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+FROM user_accounts
+WHERE id = $1
 `
 
-func (q *Queries) GetUserByGoogleOAuthUserID(ctx context.Context, googleOauthUserID string) (User, error) {
-	row := q.db.QueryRow(ctx, getUserByGoogleOAuthUserID, googleOauthUserID)
-	var i User
+func (q *Queries) GetUser(ctx context.Context, argID id.ID) (UserAccount, error) {
+	row := q.db.QueryRow(ctx, getUser, argID)
+	var i UserAccount
 	err := row.Scan(
 		&i.ID,
 		&i.AllowEditing,
-		&i.GoogleOauthUserID,
-		&i.GoogleOauthUserName,
+		&i.AuthType,
+		&i.AuthSubject,
+		&i.Name,
 		&i.PlayerID,
 		&i.LegacyIntID,
+		&i.DelegatedByUserID,
+		&i.DisplayName,
+	)
+	return i, err
+}
+
+const getUserByAuthSubject = `-- name: GetUserByAuthSubject :one
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+FROM user_accounts
+WHERE auth_type = $1 AND auth_subject = $2
+`
+
+type GetUserByAuthSubjectParams struct {
+	AuthType    string      `json:"auth_type"`
+	AuthSubject pgtype.Text `json:"auth_subject"`
+}
+
+// Resolves a provider-backed account by its provider identity (ADR-43).
+func (q *Queries) GetUserByAuthSubject(ctx context.Context, arg GetUserByAuthSubjectParams) (UserAccount, error) {
+	row := q.db.QueryRow(ctx, getUserByAuthSubject, arg.AuthType, arg.AuthSubject)
+	var i UserAccount
+	err := row.Scan(
+		&i.ID,
+		&i.AllowEditing,
+		&i.AuthType,
+		&i.AuthSubject,
+		&i.Name,
+		&i.PlayerID,
+		&i.LegacyIntID,
+		&i.DelegatedByUserID,
+		&i.DisplayName,
 	)
 	return i, err
 }
 
 const getUserByLegacyIntID = `-- name: GetUserByLegacyIntID :one
-SELECT
-    id,
-    allow_editing,
-    google_oauth_user_id,
-    google_oauth_user_name,
-    player_id,
-    legacy_int_id
-FROM users
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+FROM user_accounts
 WHERE legacy_int_id = $1
 `
 
 // JWT fallback: resolves a user by the old SERIAL int id (ADR-08). Used when the
 // JWT "sub" claim is a bare int (pre-migration token) that isn't a valid UUID.
-func (q *Queries) GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.Int4) (User, error) {
+func (q *Queries) GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.Int4) (UserAccount, error) {
 	row := q.db.QueryRow(ctx, getUserByLegacyIntID, legacyIntID)
-	var i User
+	var i UserAccount
 	err := row.Scan(
 		&i.ID,
 		&i.AllowEditing,
-		&i.GoogleOauthUserID,
-		&i.GoogleOauthUserName,
+		&i.AuthType,
+		&i.AuthSubject,
+		&i.Name,
 		&i.PlayerID,
 		&i.LegacyIntID,
+		&i.DelegatedByUserID,
+		&i.DisplayName,
 	)
 	return i, err
 }
@@ -138,8 +203,8 @@ type ListUserIDsByPlayerIDsRow struct {
 	PlayerID *id.ID `json:"player_id"`
 }
 
-// Resolves the (unique) controlling user for each linked player; used to route
-// per-user SSE events (table invites, match notifications).
+// Resolves every user controlling each linked player (several may, ADR-43);
+// used to route per-user SSE events (table invites, match notifications).
 func (q *Queries) ListUserIDsByPlayerIDs(ctx context.Context, dollar_1 []id.ID) ([]ListUserIDsByPlayerIDsRow, error) {
 	rows, err := q.db.Query(ctx, listUserIDsByPlayerIDs, dollar_1)
 	if err != nil {
@@ -161,32 +226,32 @@ func (q *Queries) ListUserIDsByPlayerIDs(ctx context.Context, dollar_1 []id.ID) 
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT
-    id,
-    allow_editing,
-    google_oauth_user_id,
-    google_oauth_user_name,
-    player_id,
-    legacy_int_id
-FROM users
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+FROM user_accounts
+ORDER BY display_name
 `
 
-func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
+// The read model of every user (user_accounts, ADR-43): a delegated account's
+// display name is composed from its player and granter.
+func (q *Queries) ListUsers(ctx context.Context) ([]UserAccount, error) {
 	rows, err := q.db.Query(ctx, listUsers)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []User{}
+	items := []UserAccount{}
 	for rows.Next() {
-		var i User
+		var i UserAccount
 		if err := rows.Scan(
 			&i.ID,
 			&i.AllowEditing,
-			&i.GoogleOauthUserID,
-			&i.GoogleOauthUserName,
+			&i.AuthType,
+			&i.AuthSubject,
+			&i.Name,
 			&i.PlayerID,
 			&i.LegacyIntID,
+			&i.DelegatedByUserID,
+			&i.DisplayName,
 		); err != nil {
 			return nil, err
 		}
@@ -216,17 +281,17 @@ func (q *Queries) UpdateUserAllowEditing(ctx context.Context, arg UpdateUserAllo
 
 const updateUserName = `-- name: UpdateUserName :exec
 UPDATE users
-SET google_oauth_user_name = $2
+SET name = $2
 WHERE id = $1
 `
 
 type UpdateUserNameParams struct {
-	ID                  id.ID  `json:"id"`
-	GoogleOauthUserName string `json:"google_oauth_user_name"`
+	ID   id.ID  `json:"id"`
+	Name string `json:"name"`
 }
 
 func (q *Queries) UpdateUserName(ctx context.Context, arg UpdateUserNameParams) error {
-	_, err := q.db.Exec(ctx, updateUserName, arg.ID, arg.GoogleOauthUserName)
+	_, err := q.db.Exec(ctx, updateUserName, arg.ID, arg.Name)
 	return err
 }
 

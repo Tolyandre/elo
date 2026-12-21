@@ -66,7 +66,7 @@ func MustGetCurrentUserId(ctx *gin.Context) (id.ID, error) {
 	return id.ID(uid), nil
 }
 
-func MustGetCurrentUser(ctx *gin.Context, userService elo.IUserService) (*db.User, error) {
+func MustGetCurrentUser(ctx *gin.Context, userService elo.IUserService) (*db.UserAccount, error) {
 	userID := ctx.MustGet(CurrentUserKey)
 
 	uid, ok := userID.(string)
@@ -94,7 +94,7 @@ var errAuthRequired = errors.New("authentication required")
 // requireUser resolves the authenticated user for a strict handler. A session
 // referencing a missing user is an invalid session, reported as
 // errAuthRequired; other errors are internal.
-func (s *StrictServer) requireUser(ctx context.Context) (*db.User, error) {
+func (s *StrictServer) requireUser(ctx context.Context) (*db.UserAccount, error) {
 	ginCtx := ginCtxFromContext(ctx)
 	if ginCtx == nil {
 		return nil, fmt.Errorf("no gin context in request")

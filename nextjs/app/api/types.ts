@@ -8,6 +8,9 @@ export type EloRank = components["schemas"]["EloRank"];
 export type Player = components["schemas"]["Player"];
 export type RecentPlayer = components["schemas"]["RecentPlayer"];
 export type User = components["schemas"]["User"];
+/** How an account authenticates (ADR-43): a provider identity or a QR-code account. */
+export type AuthType = components["schemas"]["AuthType"];
+export type LoginInvite = components["schemas"]["LoginInvite"];
 export type Club = components["schemas"]["Club"];
 export type ClubMemberStint = components["schemas"]["ClubMemberStint"];
 export type Tenant = components["schemas"]["Tenant"];

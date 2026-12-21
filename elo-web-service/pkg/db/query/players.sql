@@ -84,6 +84,7 @@ ORDER BY matches_count DESC
 LIMIT 10;
 
 -- name: ListPlayerUserLinks :many
+-- Every user↔player link; a player may have several users (ADR-43).
 SELECT player_id, id AS user_id FROM users WHERE player_id IS NOT NULL;
 
 -- name: GetPlayerGameEloStats :many

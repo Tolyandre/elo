@@ -26,6 +26,9 @@ UserItem:
     operationId: PatchUser
     tags: [users]
     summary: Update user editing permissions
+    description: >-
+      A delegated account can never be given the permission (ADR-43): the
+      request is refused with 409.
     security:
       - cookieAuth: []
     parameters:
@@ -81,6 +84,60 @@ UserItem:
           application/json:
             schema:
               $ref: './common.yaml#/ApiError'
+      "409":
+        description: A delegated account can never hold the edit permission (ADR-43)
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+
+UserRevokeSessions:
+  post:
+    operationId: RevokeUserSessions
+    tags: [users]
+    summary: End every session of a user
+    description: >-
+      Editor-only. The account row and its audit trail stay; a delegated
+      account is let back in only by a new QR code (ADR-43).
+    security:
+      - cookieAuth: []
+    parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: Sessions ended
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiSuccessMessage'
+      "400":
+        description: Bad request
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "401":
+        description: Unauthorized
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "403":
+        description: Forbidden
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "404":
+        description: User not found
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
 
 # ─── Schemas ─────────────────────────────────────────────────────────────────
 
@@ -91,10 +148,15 @@ User:
       $ref: './common.yaml#/Base58ID'
     name:
       type: string
+      description: >-
+        Display name. A delegated account's is composed at read time as
+        "<player> по доверенности <granter>" (ADR-43).
     can_edit:
       type: boolean
+    auth_type:
+      $ref: './common.yaml#/AuthType'
     player_id:
       allOf:
         - $ref: './common.yaml#/Base58ID'
       nullable: true
-  required: [id, name, can_edit]
+  required: [id, name, can_edit, auth_type]

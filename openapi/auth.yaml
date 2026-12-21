@@ -107,6 +107,10 @@ AuthMe:
     operationId: PatchMe
     tags: [auth]
     summary: Update current user's linked player
+    description: >-
+      Several accounts may control one player (ADR-43), so linking a player
+      that other accounts already control is fine. A delegated account cannot
+      change its player: it is refused with 403.
     security:
       - cookieAuth: []
     requestBody:
@@ -135,9 +139,202 @@ AuthMe:
           application/json:
             schema:
               $ref: './common.yaml#/ApiError'
-      "409":
-        description: Player already linked to another user
+      "403":
+        description: The account is delegated — its player is fixed (ADR-43)
         content:
           application/json:
             schema:
               $ref: './common.yaml#/ApiError'
+
+AuthInvites:
+  post:
+    operationId: CreateInvite
+    tags: [auth]
+    summary: Issue a one-time QR-code login invite for a player
+    description: >-
+      Editor-only (ADR-43). The response carries the invite and its token once
+      — only a hash of the token is kept. The code is single-use and expires in
+      ten minutes. Scanning it signs the scanner in as the delegated account of
+      the (player, granter) pair: found or created, so a new code from the same
+      granter lets the same account back in. That account controls the player,
+      can never be given the edit permission, and is displayed as
+      "<player> по доверенности <granter>". `tenant_id` is the granter's current
+      community: the newcomer lands in it instead of the tenant chooser.
+    security:
+      - cookieAuth: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              player_id:
+                $ref: './common.yaml#/Base58ID'
+              tenant_id:
+                allOf:
+                  - $ref: './common.yaml#/Base58ID'
+                nullable: true
+            required: [player_id]
+    responses:
+      "200":
+        description: The invite; `token` is present here and nowhere else
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                data:
+                  $ref: '#/LoginInvite'
+              required: [status, data]
+      "400":
+        description: Bad request (an unknown tenant)
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "401":
+        description: Unauthorized
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "403":
+        description: Forbidden (no edit permission)
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "404":
+        description: Player not found
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+
+AuthInviteItem:
+  get:
+    operationId: GetInvite
+    tags: [auth]
+    summary: Read an invite's status
+    description: >-
+      Editor-only. Lets the issuer's dialog learn that the code was scanned
+      (`status: used`) or ran out (`expired`) without exposing the token.
+    security:
+      - cookieAuth: []
+    parameters:
+      - name: inviteId
+        in: path
+        required: true
+        schema:
+          type: string
+    responses:
+      "200":
+        description: The invite
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                data:
+                  $ref: '#/LoginInvite'
+              required: [status, data]
+      "401":
+        description: Unauthorized
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "403":
+        description: Forbidden
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "404":
+        description: Invite not found
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+
+AuthQrLogin:
+  post:
+    operationId: RedeemInvite
+    tags: [auth]
+    summary: Redeem a QR-code token for a session
+    description: >-
+      Called by the frontend page of the scanned link. The token is consumed
+      in the same transaction that resolves the delegated account (ADR-43):
+      a second scan, or a scan after the expiry, is refused with 410. On
+      success a session is created (ADR-42) and its token set as the session
+      cookie; the response is the consumed invite, with the community the
+      granter issued it under.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              token:
+                type: string
+            required: [token]
+    responses:
+      "200":
+        description: Signed in; the session cookie is set
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status:
+                  type: string
+                data:
+                  $ref: '#/LoginInvite'
+              required: [status, data]
+      "400":
+        description: Bad request
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+      "410":
+        description: The token is unknown, already used or expired — a new code is needed
+        content:
+          application/json:
+            schema:
+              $ref: './common.yaml#/ApiError'
+
+# ─── Schemas ─────────────────────────────────────────────────────────────────
+
+LoginInvite:
+  type: object
+  properties:
+    id:
+      $ref: './common.yaml#/Base58ID'
+    player_id:
+      $ref: './common.yaml#/Base58ID'
+    tenant_id:
+      allOf:
+        - $ref: './common.yaml#/Base58ID'
+      nullable: true
+    expires_at:
+      type: string
+      format: date-time
+    status:
+      type: string
+      enum: [pending, used, expired]
+    used_user_id:
+      allOf:
+        - $ref: './common.yaml#/Base58ID'
+      nullable: true
+      description: The account the code let in; null until redeemed.
+    token:
+      type: string
+      description: The QR-code token — only in the response that created the invite.
+  required: [id, player_id, expires_at, status]

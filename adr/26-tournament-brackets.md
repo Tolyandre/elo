@@ -48,8 +48,9 @@ Constraints inherited from the codebase:
   `tournament_id` (ADR-24) — rating and medals for tournament matches come
   for free if matches get linked to the tournament.
 - Permissions are global (`users.allow_editing`): **any editor can act as
-  the organizer** of any tournament; users may have a linked player
-  (`users.player_id`) for self-registration.
+  the organizer** of any tournament; a signed-in account with a linked player
+  (`users.player_id` — several accounts may share one player, ADR-43)
+  self-registers as that player.
 - Ids are typed (ADR-12); every new id-bearing API field must reference
   `#/Base58ID` in the spec and be regenerated.
 - The audit trail is the append-only `audit_log` with versioned details

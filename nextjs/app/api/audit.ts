@@ -1,6 +1,7 @@
 // The audit log (ADR-14): the paginated feed and the details-document mapper
 // that narrows the opaque details union by structural markers.
 import { client, unwrap } from "./client";
+import type { AuthType } from "./types";
 import type { components } from "../api-types.gen";
 import type { Base58ID } from "@/lib/id";
 
@@ -32,6 +33,8 @@ export type AuditEntry = {
     /** Null for system events (the grand-final-deadline auto-cancel, ADR-26). */
     actor_user_id: Base58ID | null;
     actor_name: string | null;
+    /** How the acting user authenticates (ADR-43); null for system events. */
+    actor_auth_provider: AuthType | null;
     entity_type: AuditEntityType;
     entity_id: Base58ID;
     action: AuditAction;
@@ -91,6 +94,7 @@ function mapAuditEntry(e: components["schemas"]["AuditEntry"]): AuditEntry {
         created_at: new Date(e.created_at),
         actor_user_id: e.actor_user_id ?? null,
         actor_name: e.actor_name ?? null,
+        actor_auth_provider: e.actor_auth_provider ?? null,
         entity_type: e.entity_type,
         entity_id: e.entity_id,
         action: e.action,

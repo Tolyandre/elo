@@ -1015,8 +1015,31 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update user editing permissions */
+        /**
+         * Update user editing permissions
+         * @description A delegated account can never be given the permission (ADR-43): the request is refused with 409.
+         */
         patch: operations["PatchUser"];
+        trace?: never;
+    };
+    "/users/{userId}/revoke-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End every session of a user
+         * @description Editor-only. The account row and its audit trail stay; a delegated account is let back in only by a new QR code (ADR-43).
+         */
+        post: operations["RevokeUserSessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/markets": {
@@ -1183,8 +1206,71 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Update current user's linked player */
+        /**
+         * Update current user's linked player
+         * @description Several accounts may control one player (ADR-43), so linking a player that other accounts already control is fine. A delegated account cannot change its player: it is refused with 403.
+         */
         patch: operations["PatchMe"];
+        trace?: never;
+    };
+    "/auth/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a one-time QR-code login invite for a player
+         * @description Editor-only (ADR-43). The response carries the invite and its token once — only a hash of the token is kept. The code is single-use and expires in ten minutes. Scanning it signs the scanner in as the delegated account of the (player, granter) pair: found or created, so a new code from the same granter lets the same account back in. That account controls the player, can never be given the edit permission, and is displayed as "<player> по доверенности <granter>". `tenant_id` is the granter's current community: the newcomer lands in it instead of the tenant chooser.
+         */
+        post: operations["CreateInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/invites/{inviteId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an invite's status
+         * @description Editor-only. Lets the issuer's dialog learn that the code was scanned (`status: used`) or ran out (`expired`) without exposing the token.
+         */
+        get: operations["GetInvite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/qr-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redeem a QR-code token for a session
+         * @description Called by the frontend page of the scanned link. The token is consumed in the same transaction that resolves the delegated account (ADR-43): a second scan, or a scan after the expiry, is refused with 410. On success a session is created (ADR-42) and its token set as the session cookie; the response is the consumed invite, with the community the granter issued it under.
+         */
+        post: operations["RedeemInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/audit": {
@@ -1371,7 +1457,8 @@ export interface components {
             id: components["schemas"]["Base58ID"];
             name: string;
             geologist_name?: string | null;
-            user_id?: components["schemas"]["Base58ID"] | null;
+            /** @description The accounts controlling the player — several may (ADR-43). */
+            user_ids?: components["schemas"]["Base58ID"][];
             /** @description The tenant-scoped ranking columns (ADR-36 phase 5); present only when the list read named a tenant — omitted otherwise (ADR-36 phase 7). */
             rank?: components["schemas"]["HistoryRank"];
         };
@@ -2033,9 +2120,26 @@ export interface components {
         };
         User: {
             id: components["schemas"]["Base58ID"];
+            /** @description Display name. A delegated account's is composed at read time as "<player> по доверенности <granter>" (ADR-43). */
             name: string;
             can_edit: boolean;
+            auth_type: components["schemas"]["AuthType"];
             player_id?: components["schemas"]["Base58ID"] | null;
+        };
+        /** @enum {string} */
+        AuthType: "google" | "delegated";
+        LoginInvite: {
+            id: components["schemas"]["Base58ID"];
+            player_id: components["schemas"]["Base58ID"];
+            tenant_id?: components["schemas"]["Base58ID"] | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** @enum {string} */
+            status: "pending" | "used" | "expired";
+            /** @description The account the code let in; null until redeemed. */
+            used_user_id?: components["schemas"]["Base58ID"] | null;
+            /** @description The QR-code token — only in the response that created the invite. */
+            token?: string;
         };
         SettlementDetail: {
             player_id: components["schemas"]["Base58ID"];
@@ -2214,6 +2318,8 @@ export interface components {
             actor_user_id: components["schemas"]["Base58ID"];
             /** @description Display name of the acting user at read time; null for system events. */
             actor_name: string | null;
+            /** @description How the acting user authenticates (ADR-43); null for system events. */
+            actor_auth_provider?: components["schemas"]["AuthType"] | null;
             /** @enum {string} */
             entity_type: "match" | "game" | "player" | "club" | "tag" | "arena" | "tournament" | "tenant" | "user";
             entity_id: components["schemas"]["Base58ID"];
@@ -6817,6 +6923,73 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            /** @description A delegated account can never hold the edit permission (ADR-43) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    RevokeUserSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sessions ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiSuccessMessage"];
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description User not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     ListMarkets: {
@@ -7460,8 +7633,173 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description Player already linked to another user */
-            409: {
+            /** @description The account is delegated — its player is fixed (ADR-43) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    CreateInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    player_id: components["schemas"]["Base58ID"];
+                    tenant_id?: components["schemas"]["Base58ID"] | null;
+                };
+            };
+        };
+        responses: {
+            /** @description The invite; `token` is present here and nowhere else */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                        data: components["schemas"]["LoginInvite"];
+                    };
+                };
+            };
+            /** @description Bad request (an unknown tenant) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden (no edit permission) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Player not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    GetInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inviteId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invite */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                        data: components["schemas"]["LoginInvite"];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Invite not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    RedeemInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Signed in; the session cookie is set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        status: string;
+                        data: components["schemas"]["LoginInvite"];
+                    };
+                };
+            };
+            /** @description Bad request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description The token is unknown, already used or expired — a new code is needed */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

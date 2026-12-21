@@ -207,6 +207,24 @@ func (e AuditTenantUpdateDetailsTournamentsOpennessTo) Valid() bool {
 	}
 }
 
+// Defines values for AuthType.
+const (
+	Delegated AuthType = "delegated"
+	Google    AuthType = "google"
+)
+
+// Valid indicates whether the value is a known member of the AuthType enum.
+func (e AuthType) Valid() bool {
+	switch e {
+	case Delegated:
+		return true
+	case Google:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BracketElimination.
 const (
 	BracketEliminationDouble BracketElimination = "double"
@@ -354,6 +372,27 @@ func (e IawwGameStatePhase) Valid() bool {
 	case IawwGameStatePhaseScoring:
 		return true
 	case IawwGameStatePhaseSetup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LoginInviteStatus.
+const (
+	LoginInviteStatusExpired LoginInviteStatus = "expired"
+	LoginInviteStatusPending LoginInviteStatus = "pending"
+	LoginInviteStatusUsed    LoginInviteStatus = "used"
+)
+
+// Valid indicates whether the value is a known member of the LoginInviteStatus enum.
+func (e LoginInviteStatus) Valid() bool {
+	switch e {
+	case LoginInviteStatusExpired:
+		return true
+	case LoginInviteStatusPending:
+		return true
+	case LoginInviteStatusUsed:
 		return true
 	default:
 		return false
@@ -1328,6 +1367,9 @@ type AuditEntry struct {
 	// Action A rename is an `updated` whose details carry the name's before → after (migration 079 retired the dedicated action).
 	Action AuditEntryAction `json:"action"`
 
+	// ActorAuthProvider How the acting user authenticates (ADR-43); null for system events.
+	ActorAuthProvider *AuthType `json:"actor_auth_provider,omitempty"`
+
 	// ActorName Display name of the acting user at read time; null for system events.
 	ActorName *string `json:"actor_name"`
 
@@ -1503,6 +1545,9 @@ type AuditTenantUpdateDetailsTournamentsOpennessFrom string
 
 // AuditTenantUpdateDetailsTournamentsOpennessTo defines model for AuditTenantUpdateDetails.TournamentsOpenness.To.
 type AuditTenantUpdateDetailsTournamentsOpennessTo string
+
+// AuthType defines model for AuthType.
+type AuthType string
 
 // Base58ID Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
 type Base58ID = id.ID
@@ -1897,6 +1942,28 @@ type IawwGameState struct {
 // IawwGameStatePhase setup is client-only (pre-table); tables are created in scoring
 type IawwGameStatePhase string
 
+// LoginInvite defines model for LoginInvite.
+type LoginInvite struct {
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Id Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	Id Base58ID `json:"id"`
+
+	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	PlayerId Base58ID          `json:"player_id"`
+	Status   LoginInviteStatus `json:"status"`
+	TenantId *Base58ID         `json:"tenant_id,omitempty"`
+
+	// Token The QR-code token — only in the response that created the invite.
+	Token *string `json:"token,omitempty"`
+
+	// UsedUserId The account the code let in; null until redeemed.
+	UsedUserId *Base58ID `json:"used_user_id,omitempty"`
+}
+
+// LoginInviteStatus defines model for LoginInvite.Status.
+type LoginInviteStatus string
+
 // Market defines model for Market.
 type Market struct {
 	BettingClosedAt *time.Time `json:"betting_closed_at,omitempty"`
@@ -2171,10 +2238,12 @@ type Player struct {
 	GeologistName *string `json:"geologist_name,omitempty"`
 
 	// Id Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
-	Id     Base58ID     `json:"id"`
-	Name   string       `json:"name"`
-	Rank   *HistoryRank `json:"rank,omitempty"`
-	UserId *Base58ID    `json:"user_id,omitempty"`
+	Id   Base58ID     `json:"id"`
+	Name string       `json:"name"`
+	Rank *HistoryRank `json:"rank,omitempty"`
+
+	// UserIds The accounts controlling the player — several may (ADR-43).
+	UserIds *[]Base58ID `json:"user_ids,omitempty"`
 }
 
 // PlayerCollectionGame defines model for PlayerCollectionGame.
@@ -2457,10 +2526,13 @@ type UpdateArenasResult struct {
 
 // User defines model for User.
 type User struct {
-	CanEdit bool `json:"can_edit"`
+	AuthType AuthType `json:"auth_type"`
+	CanEdit  bool     `json:"can_edit"`
 
 	// Id Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
-	Id       Base58ID  `json:"id"`
+	Id Base58ID `json:"id"`
+
+	// Name Display name. A delegated account's is composed at read time as "<player> по доверенности <granter>" (ADR-43).
 	Name     string    `json:"name"`
 	PlayerId *Base58ID `json:"player_id,omitempty"`
 }
@@ -3073,6 +3145,13 @@ type ListAuditEventsParams struct {
 // ListAuditEventsParamsEntityType defines parameters for ListAuditEvents.
 type ListAuditEventsParamsEntityType string
 
+// CreateInviteJSONBody defines parameters for CreateInvite.
+type CreateInviteJSONBody struct {
+	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	PlayerId Base58ID  `json:"player_id"`
+	TenantId *Base58ID `json:"tenant_id,omitempty"`
+}
+
 // AuthLoginParams defines parameters for AuthLogin.
 type AuthLoginParams struct {
 	// From The frontend mirror the login started from; must match `frontend_uri` or an allowed mirror by origin. Defaults to `frontend_uri`.
@@ -3090,6 +3169,11 @@ type AuthOAuth2CallbackParams struct {
 
 	// State The `state` of the login (`<mirror>|<login id>|<nonce>`), relayed as received. Its nonce must match the nonce cookie `/auth/login` set in this browser under that login id.
 	State *string `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// RedeemInviteJSONBody defines parameters for RedeemInvite.
+type RedeemInviteJSONBody struct {
+	Token string `json:"token"`
 }
 
 // CreateClubJSONBody defines parameters for CreateClub.
@@ -3598,8 +3682,14 @@ type CreateArenaJSONRequestBody = ArenaInput
 // UpdateArenaJSONRequestBody defines body for UpdateArena for application/json ContentType.
 type UpdateArenaJSONRequestBody = ArenaInput
 
+// CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
+type CreateInviteJSONRequestBody CreateInviteJSONBody
+
 // PatchMeJSONRequestBody defines body for PatchMe for application/json ContentType.
 type PatchMeJSONRequestBody PatchMeJSONBody
+
+// RedeemInviteJSONRequestBody defines body for RedeemInvite for application/json ContentType.
+type RedeemInviteJSONRequestBody RedeemInviteJSONBody
 
 // CreateClubJSONRequestBody defines body for CreateClub for application/json ContentType.
 type CreateClubJSONRequestBody CreateClubJSONBody
@@ -4686,6 +4776,12 @@ type ServerInterface interface {
 	// ListAuditEvents List audit events (who did what and when) with cursor-based pagination
 	// (GET /audit)
 	ListAuditEvents(c *gin.Context, params ListAuditEventsParams)
+	// CreateInvite Issue a one-time QR-code login invite for a player
+	// (POST /auth/invites)
+	CreateInvite(c *gin.Context)
+	// GetInvite Read an invite's status
+	// (GET /auth/invites/{inviteId})
+	GetInvite(c *gin.Context, inviteId string)
 	// AuthLogin Initiate Google OAuth2 login flow
 	// (GET /auth/login)
 	AuthLogin(c *gin.Context, params AuthLoginParams)
@@ -4701,6 +4797,9 @@ type ServerInterface interface {
 	// AuthOAuth2Callback Exchange the Google OAuth2 code for a session cookie
 	// (GET /auth/oauth2-callback)
 	AuthOAuth2Callback(c *gin.Context, params AuthOAuth2CallbackParams)
+	// RedeemInvite Redeem a QR-code token for a session
+	// (POST /auth/qr-login)
+	RedeemInvite(c *gin.Context)
 	// ListClubs List all clubs
 	// (GET /clubs)
 	ListClubs(c *gin.Context)
@@ -4944,6 +5043,9 @@ type ServerInterface interface {
 	// PatchUser Update user editing permissions
 	// (PATCH /users/{userId})
 	PatchUser(c *gin.Context, userId string)
+	// RevokeUserSessions End every session of a user
+	// (POST /users/{userId}/revoke-sessions)
+	RevokeUserSessions(c *gin.Context, userId string)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -5251,6 +5353,44 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(c *gin.Context) {
 	siw.Handler.ListAuditEvents(c, params)
 }
 
+// CreateInvite operation middleware
+func (siw *ServerInterfaceWrapper) CreateInvite(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateInvite(c)
+}
+
+// GetInvite operation middleware
+func (siw *ServerInterfaceWrapper) GetInvite(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "inviteId" -------------
+	var inviteId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "inviteId", c.Param("inviteId"), &inviteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter inviteId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetInvite(c, inviteId)
+}
+
 // AuthLogin operation middleware
 func (siw *ServerInterfaceWrapper) AuthLogin(c *gin.Context) {
 
@@ -5350,6 +5490,19 @@ func (siw *ServerInterfaceWrapper) AuthOAuth2Callback(c *gin.Context) {
 	}
 
 	siw.Handler.AuthOAuth2Callback(c, params)
+}
+
+// RedeemInvite operation middleware
+func (siw *ServerInterfaceWrapper) RedeemInvite(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RedeemInvite(c)
 }
 
 // ListClubs operation middleware
@@ -7517,6 +7670,31 @@ func (siw *ServerInterfaceWrapper) PatchUser(c *gin.Context) {
 	siw.Handler.PatchUser(c, userId)
 }
 
+// RevokeUserSessions operation middleware
+func (siw *ServerInterfaceWrapper) RevokeUserSessions(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", c.Param("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.RevokeUserSessions(c, userId)
+}
+
 // GinServerOptions provides options for the Gin server.
 type GinServerOptions struct {
 	BaseURL      string
@@ -7553,11 +7731,14 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/arenas/:id/feed", wrapper.ListArenaFeed)
 	router.GET(options.BaseURL+"/arenas/:id/players", wrapper.GetArenaPlayers)
 	router.GET(options.BaseURL+"/audit", wrapper.ListAuditEvents)
+	router.POST(options.BaseURL+"/auth/invites", wrapper.CreateInvite)
+	router.GET(options.BaseURL+"/auth/invites/:inviteId", wrapper.GetInvite)
 	router.GET(options.BaseURL+"/auth/login", wrapper.AuthLogin)
 	router.POST(options.BaseURL+"/auth/logout", wrapper.AuthLogout)
 	router.GET(options.BaseURL+"/auth/me", wrapper.GetMe)
 	router.PATCH(options.BaseURL+"/auth/me", wrapper.PatchMe)
 	router.GET(options.BaseURL+"/auth/oauth2-callback", wrapper.AuthOAuth2Callback)
+	router.POST(options.BaseURL+"/auth/qr-login", wrapper.RedeemInvite)
 	router.GET(options.BaseURL+"/clubs", wrapper.ListClubs)
 	router.POST(options.BaseURL+"/clubs", wrapper.CreateClub)
 	router.DELETE(options.BaseURL+"/clubs/:id", wrapper.DeleteClub)
@@ -7639,6 +7820,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/tournaments/:id/start", wrapper.StartTournament)
 	router.GET(options.BaseURL+"/users", wrapper.ListUsers)
 	router.PATCH(options.BaseURL+"/users/:userId", wrapper.PatchUser)
+	router.POST(options.BaseURL+"/users/:userId/revoke-sessions", wrapper.RevokeUserSessions)
 }
 
 type UpdateArenasRequestObject struct {
@@ -8120,6 +8302,154 @@ func (response ListAuditEvents400JSONResponse) VisitListAuditEventsResponse(w ht
 	return err
 }
 
+type CreateInviteRequestObject struct {
+	Body *CreateInviteJSONRequestBody
+}
+
+type CreateInviteResponseObject interface {
+	VisitCreateInviteResponse(w http.ResponseWriter) error
+}
+
+type CreateInvite200JSONResponse struct {
+	Data   LoginInvite `json:"data"`
+	Status string      `json:"status"`
+}
+
+func (response CreateInvite200JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInvite400JSONResponse ApiError
+
+func (response CreateInvite400JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInvite401JSONResponse ApiError
+
+func (response CreateInvite401JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInvite403JSONResponse ApiError
+
+func (response CreateInvite403JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateInvite404JSONResponse ApiError
+
+func (response CreateInvite404JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInviteRequestObject struct {
+	InviteId string `json:"inviteId"`
+}
+
+type GetInviteResponseObject interface {
+	VisitGetInviteResponse(w http.ResponseWriter) error
+}
+
+type GetInvite200JSONResponse struct {
+	Data   LoginInvite `json:"data"`
+	Status string      `json:"status"`
+}
+
+func (response GetInvite200JSONResponse) VisitGetInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvite401JSONResponse ApiError
+
+func (response GetInvite401JSONResponse) VisitGetInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvite403JSONResponse ApiError
+
+func (response GetInvite403JSONResponse) VisitGetInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInvite404JSONResponse ApiError
+
+func (response GetInvite404JSONResponse) VisitGetInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AuthLoginRequestObject struct {
 	Params AuthLoginParams
 }
@@ -8253,16 +8583,16 @@ func (response PatchMe401JSONResponse) VisitPatchMeResponse(w http.ResponseWrite
 	return err
 }
 
-type PatchMe409JSONResponse ApiError
+type PatchMe403JSONResponse ApiError
 
-func (response PatchMe409JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
+func (response PatchMe403JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8301,6 +8631,59 @@ func (response AuthOAuth2Callback400JSONResponse) VisitAuthOAuth2CallbackRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemInviteRequestObject struct {
+	Body *RedeemInviteJSONRequestBody
+}
+
+type RedeemInviteResponseObject interface {
+	VisitRedeemInviteResponse(w http.ResponseWriter) error
+}
+
+type RedeemInvite200JSONResponse struct {
+	Data   LoginInvite `json:"data"`
+	Status string      `json:"status"`
+}
+
+func (response RedeemInvite200JSONResponse) VisitRedeemInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemInvite400JSONResponse ApiError
+
+func (response RedeemInvite400JSONResponse) VisitRedeemInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeemInvite410JSONResponse ApiError
+
+func (response RedeemInvite410JSONResponse) VisitRedeemInviteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(410)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -13742,6 +14125,98 @@ func (response PatchUser404JSONResponse) VisitPatchUserResponse(w http.ResponseW
 	return err
 }
 
+type PatchUser409JSONResponse ApiError
+
+func (response PatchUser409JSONResponse) VisitPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserSessionsRequestObject struct {
+	UserId string `json:"userId"`
+}
+
+type RevokeUserSessionsResponseObject interface {
+	VisitRevokeUserSessionsResponse(w http.ResponseWriter) error
+}
+
+type RevokeUserSessions200JSONResponse ApiSuccessMessage
+
+func (response RevokeUserSessions200JSONResponse) VisitRevokeUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserSessions400JSONResponse ApiError
+
+func (response RevokeUserSessions400JSONResponse) VisitRevokeUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserSessions401JSONResponse ApiError
+
+func (response RevokeUserSessions401JSONResponse) VisitRevokeUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserSessions403JSONResponse ApiError
+
+func (response RevokeUserSessions403JSONResponse) VisitRevokeUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserSessions404JSONResponse ApiError
+
+func (response RevokeUserSessions404JSONResponse) VisitRevokeUserSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// UpdateArenas Recalculate every arena to the actual state (ADR-24, ADR-36 phase 6): each arena's match settlements replay from scratch (one transaction per arena), then one settlement sweep re-chains the market ledger. The report covers every arena — «Синие люди»'s main arena included. A stable recalculation reports no changed players. Invoked manually after deployments via the /debug page.
@@ -13771,6 +14246,12 @@ type StrictServerInterface interface {
 	// ListAuditEvents List audit events (who did what and when) with cursor-based pagination
 	// (GET /audit)
 	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
+	// CreateInvite Issue a one-time QR-code login invite for a player
+	// (POST /auth/invites)
+	CreateInvite(ctx context.Context, request CreateInviteRequestObject) (CreateInviteResponseObject, error)
+	// GetInvite Read an invite's status
+	// (GET /auth/invites/{inviteId})
+	GetInvite(ctx context.Context, request GetInviteRequestObject) (GetInviteResponseObject, error)
 	// AuthLogin Initiate Google OAuth2 login flow
 	// (GET /auth/login)
 	AuthLogin(ctx context.Context, request AuthLoginRequestObject) (AuthLoginResponseObject, error)
@@ -13786,6 +14267,9 @@ type StrictServerInterface interface {
 	// AuthOAuth2Callback Exchange the Google OAuth2 code for a session cookie
 	// (GET /auth/oauth2-callback)
 	AuthOAuth2Callback(ctx context.Context, request AuthOAuth2CallbackRequestObject) (AuthOAuth2CallbackResponseObject, error)
+	// RedeemInvite Redeem a QR-code token for a session
+	// (POST /auth/qr-login)
+	RedeemInvite(ctx context.Context, request RedeemInviteRequestObject) (RedeemInviteResponseObject, error)
 	// ListClubs List all clubs
 	// (GET /clubs)
 	ListClubs(ctx context.Context, request ListClubsRequestObject) (ListClubsResponseObject, error)
@@ -14029,6 +14513,9 @@ type StrictServerInterface interface {
 	// PatchUser Update user editing permissions
 	// (PATCH /users/{userId})
 	PatchUser(ctx context.Context, request PatchUserRequestObject) (PatchUserResponseObject, error)
+	// RevokeUserSessions End every session of a user
+	// (POST /users/{userId}/revoke-sessions)
+	RevokeUserSessions(ctx context.Context, request RevokeUserSessionsRequestObject) (RevokeUserSessionsResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx *gin.Context, request any) (any, error)
@@ -14333,6 +14820,63 @@ func (sh *strictHandler) ListAuditEvents(ctx *gin.Context, params ListAuditEvent
 	}
 }
 
+// CreateInvite operation middleware
+func (sh *strictHandler) CreateInvite(ctx *gin.Context) {
+	var request CreateInviteRequestObject
+
+	var body CreateInviteJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateInvite(ctx, request.(CreateInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateInvite")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateInviteResponseObject); ok {
+		if err := validResponse.VisitCreateInviteResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInvite operation middleware
+func (sh *strictHandler) GetInvite(ctx *gin.Context, inviteId string) {
+	var request GetInviteRequestObject
+
+	request.InviteId = inviteId
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetInvite(ctx, request.(GetInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInvite")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetInviteResponseObject); ok {
+		if err := validResponse.VisitGetInviteResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AuthLogin operation middleware
 func (sh *strictHandler) AuthLogin(ctx *gin.Context, params AuthLoginParams) {
 	var request AuthLoginRequestObject
@@ -14457,6 +15001,37 @@ func (sh *strictHandler) AuthOAuth2Callback(ctx *gin.Context, params AuthOAuth2C
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(AuthOAuth2CallbackResponseObject); ok {
 		if err := validResponse.VisitAuthOAuth2CallbackResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RedeemInvite operation middleware
+func (sh *strictHandler) RedeemInvite(ctx *gin.Context) {
+	var request RedeemInviteRequestObject
+
+	var body RedeemInviteJSONRequestBody
+	if err := ctx.ShouldBindJSON(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RedeemInvite(ctx, request.(RedeemInviteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeemInvite")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RedeemInviteResponseObject); ok {
+		if err := validResponse.VisitRedeemInviteResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -16777,6 +17352,32 @@ func (sh *strictHandler) PatchUser(ctx *gin.Context, userId string) {
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(PatchUserResponseObject); ok {
 		if err := validResponse.VisitPatchUserResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeUserSessions operation middleware
+func (sh *strictHandler) RevokeUserSessions(ctx *gin.Context, userId string) {
+	var request RevokeUserSessionsRequestObject
+
+	request.UserId = userId
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeUserSessions(ctx, request.(RevokeUserSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeUserSessions")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(RevokeUserSessionsResponseObject); ok {
+		if err := validResponse.VisitRevokeUserSessionsResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {

@@ -1,9 +1,9 @@
 // Auth/session endpoints and user administration. /auth/me and the OAuth2
 // callback use manual fetches: 401 must resolve to undefined (cached-identity
 // fallback), and the callback relays non-standard query params (ADR-29).
-import { client, EloWebServiceBaseUrl, NetworkError, parseJsonBody, unwrap } from "./client";
+import { client, ApiError, EloWebServiceBaseUrl, NetworkError, parseJsonBody, unwrap } from "./client";
 import { toast } from "sonner";
-import type { Status, User } from "./types";
+import type { LoginInvite, Status, User } from "./types";
 import type { Base58ID } from "@/lib/id";
 
 export async function getMePromise(): Promise<User | undefined> {
@@ -73,4 +73,48 @@ export async function patchUserPromise(userId: Base58ID, payload: { can_edit: bo
         params: { path: { userId } },
         body: payload,
     }))).data;
+}
+
+// ─── QR-code access (ADR-43) ──────────────────────────────────────────────────
+
+/** Issues a one-time login code for a player; `tenant_id` is the community the newcomer lands in. */
+export async function createInvitePromise(payload: { player_id: Base58ID; tenant_id?: Base58ID | null }): Promise<LoginInvite> {
+    return (await unwrap(client.POST("/auth/invites", { body: payload }))).data as LoginInvite;
+}
+
+/** Reads an issued code's status (pending / used / expired) — never its token. */
+export async function getInvitePromise(inviteId: Base58ID): Promise<LoginInvite> {
+    return (await unwrap(client.GET("/auth/invites/{inviteId}", {
+        params: { path: { inviteId } },
+    }))).data as LoginInvite;
+}
+
+/** Ends every session of an account — the revoke of a delegated one. */
+export async function revokeUserSessionsPromise(userId: Base58ID) {
+    await unwrap(client.POST("/users/{userId}/revoke-sessions", { params: { path: { userId } } }));
+}
+
+/**
+ * Redeems a QR-code token for a session and returns the consumed invite.
+ * Manual fetch: a spent or expired code (410) is a page state the qr-login
+ * page phrases itself, not an error toast; other failures throw an ApiError
+ * carrying the status.
+ */
+export async function redeemInvitePromise(token: string): Promise<LoginInvite> {
+    let res: Response;
+    try {
+        res = await fetch(`${EloWebServiceBaseUrl}/auth/qr-login`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token }),
+        });
+    } catch {
+        throw new NetworkError();
+    }
+    const body = (await parseJsonBody(res)) as ({ status?: string; message?: string; data?: LoginInvite } | null);
+    if (!res.ok || !body || body.status !== "success") {
+        throw new ApiError(body?.message ?? `Ошибка ${res.status}`, res.status);
+    }
+    return body.data as LoginInvite;
 }

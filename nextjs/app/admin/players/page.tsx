@@ -2,10 +2,11 @@
 import type { Base58ID } from "@/lib/id";
 import React, { useRef, useState } from "react";
 import Link from "next/link";
-import { listUsersPromise } from "@/app/api";
+import { listUsersPromise, type Player, type User } from "@/app/api";
 import { PageHeader } from "@/app/pageHeaderContext";
 import { usePlayers } from "@/app/players/PlayersContext";
 import { LoginLink } from "@/components/login-link";
+import { UserName } from "@/components/user-name";
 import { useMe } from "@/app/meContext";
 import { useTenantScope } from "@/app/tenantScopeContext";
 import { useOffline } from "@/app/offline/OfflineContext";
@@ -72,7 +73,19 @@ export default function PlayersAdminPage() {
     }
 
     const { data: users } = useAsyncResource(listUsersPromise);
-    const userMap = new Map((users ?? []).map(u => [u.id, u.name]));
+    const userMap = new Map((users ?? []).map(u => [u.id, u]));
+
+    // Every account controlling the player — several may (ADR-43) — each
+    // marked with its account-type icon.
+    const linkedAccounts = (player: Player) =>
+        (player.user_ids ?? [])
+            .map(uid => userMap.get(uid))
+            .filter((u): u is User => !!u)
+            .map(u => (
+                <div key={u.id} className="text-xs text-muted-foreground">
+                    <UserName name={u.name} authType={u.auth_type} />
+                </div>
+            ));
 
     const del = useConfirmAction(async (p: DeleteTarget) => {
         // One path for online and offline alike (ADR-37 revised): queue a
@@ -180,9 +193,7 @@ export default function PlayersAdminPage() {
                                                 Рейтинг: {player.rank ? Math.round(player.rank.now.rating) : "—"}
                                                 {player.rank?.now.rank && ` (#${player.rank.now.rank})`}
                                             </div>
-                                            {player.user_id && (
-                                                <div className="text-xs text-muted-foreground">{userMap.get(player.user_id)}</div>
-                                            )}
+                                            {linkedAccounts(player)}
                                         </div>
                                         <div className="flex gap-2 ml-4">
                                             <Button
@@ -214,7 +225,7 @@ export default function PlayersAdminPage() {
                                 <thead>
                                     <tr>
                                         <th className="text-left px-4 py-2">Имя</th>
-                                        <th className="text-left px-4 py-2">Пользователь</th>
+                                        <th className="text-left px-4 py-2">Пользователи</th>
                                         <th className="text-left px-4 py-2">Рейтинг</th>
                                         <th className="text-left px-4 py-2">Ранг</th>
                                         <th className="text-left px-4 py-2">Действия</th>
@@ -230,7 +241,7 @@ export default function PlayersAdminPage() {
                                                 </span>
                                             </td>
                                             <td className="px-4 py-2 text-sm text-muted-foreground">
-                                                {player.user_id ? userMap.get(player.user_id) : ""}
+                                                {linkedAccounts(player)}
                                             </td>
                                             <td className="px-4 py-2">
                                                 {player.rank ? Math.round(player.rank.now.rating) : "—"}

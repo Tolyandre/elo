@@ -26,7 +26,8 @@ repo-wide rules, toolchain and commands are in the root [AGENTS.md](../AGENTS.md
 | Games catalog | `app/games/`, `app/gamesContext.tsx`, `components/game-*.tsx` |
 | Admin | `app/admin/`, `components/admin/` |
 | Tenants and tenant scope | `app/tenantScopeContext.tsx`, `app/tenantsContext.tsx`, `components/tenant-*.tsx`, `app/help/tenants/` |
-| Identity and login | `app/meContext.tsx`, `app/oauth2-callback/`, `app/api/auth.ts` |
+| Identity and login | `app/meContext.tsx`, `app/oauth2-callback/`, `app/api/auth.ts`; QR-code access (ADR-43): `app/qr-login/`, `components/delegation-invite-dialog.tsx`, `components/ui/qr-code.tsx` |
+| User names | `components/user-name.tsx` — render every user name through `UserName` (it prefixes the account-type icon, ADR-43); never a bare `name` string |
 | Realtime (SSE) | `lib/sse-connection.ts`, `lib/sse-mux.ts`, `hooks/useSSE.ts`, `hooks/useSSETopic.ts`, `components/live-data-subscriber.tsx` |
 | Offline queue | `app/offline/`, `lib/offline/`, `components/offline/`, `components/sync-status.tsx` |
 | PWA shell | `app/sw.ts`, `serwist.config.mjs`, `components/sw-update-reloader.tsx`, `lib/offline/routes.ts` |

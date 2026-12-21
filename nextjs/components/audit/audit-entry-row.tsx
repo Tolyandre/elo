@@ -12,6 +12,7 @@ import {
     AccordionTrigger,
 } from "@/components/ui/accordion";
 import { AuditEntryDetailsView } from "./audit-entry-details";
+import { UserName } from "@/components/user-name";
 import { useAuditEntityName } from "./use-audit-entity-name";
 
 const ACTION_ICON: Record<AuditAction, typeof Plus> = {
@@ -33,7 +34,7 @@ export function AuditEntryRow({ entry, className }: { entry: AuditEntry; classNa
     const showIdFallback = auditEntityName(entry, resolveName) === undefined;
     const summary = (
         <>
-            <span className="font-medium">{entry.actor_name}</span>{" "}
+            <UserName name={entry.actor_name ?? ""} authType={entry.actor_auth_provider} className="font-medium" />{" "}
             <span>{auditSummary(entry, resolveName)}</span>
             {showIdFallback && (
                 <span className="font-mono text-xs text-muted-foreground">{entry.entity_id}</span>

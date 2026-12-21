@@ -312,6 +312,7 @@ type ListPlayerUserLinksRow struct {
 	UserID   id.ID  `json:"user_id"`
 }
 
+// Every user↔player link; a player may have several users (ADR-43).
 func (q *Queries) ListPlayerUserLinks(ctx context.Context) ([]ListPlayerUserLinksRow, error) {
 	rows, err := q.db.Query(ctx, listPlayerUserLinks)
 	if err != nil {

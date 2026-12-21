@@ -18,3 +18,15 @@ export function currentFrontendUri(): string {
 export function loginUrl(): string {
     return `${EloWebServiceBaseUrl}/auth/login?from=${encodeURIComponent(currentFrontendUri())}`;
 }
+
+// The page a QR-code login lands on (ADR-43); the token is the QR's whole secret.
+export const QR_LOGIN_PATH = "/qr-login";
+
+/**
+ * The link a delegation QR code encodes: this mirror's /qr-login page with the
+ * invite token. The page redeems it for a session (ADR-43), so the code holds
+ * a URL of the same mirror the granter is using — its basePath included.
+ */
+export function qrLoginUrl(token: string): string {
+    return `${currentFrontendUri()}${QR_LOGIN_PATH}?t=${encodeURIComponent(token)}`;
+}

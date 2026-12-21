@@ -105,18 +105,26 @@ func (s *StrictServer) ListAuditEvents(ctx context.Context, request ListAuditEve
 			name := r.ActorName.String
 			actorName = &name
 		}
+		// The auth type rides with the name so clients mark a delegated
+		// account with its own icon (ADR-43).
+		var actorAuthType *AuthType
+		if r.ActorAuthProvider.Valid {
+			authType := AuthType(r.ActorAuthProvider.String)
+			actorAuthType = &authType
+		}
 		var actorID Base58ID
 		if r.ActorUserID != nil {
 			actorID = *r.ActorUserID
 		}
 		entry := AuditEntry{
-			Id:          r.ID,
-			CreatedAt:   r.CreatedAt,
-			ActorUserId: actorID,
-			ActorName:   actorName,
-			EntityType:  AuditEntryEntityType(r.EntityType),
-			EntityId:    r.EntityID,
-			Action:      AuditEntryAction(r.Action),
+			Id:                r.ID,
+			CreatedAt:         r.CreatedAt,
+			ActorUserId:       actorID,
+			ActorName:         actorName,
+			ActorAuthProvider: actorAuthType,
+			EntityType:        AuditEntryEntityType(r.EntityType),
+			EntityId:          r.EntityID,
+			Action:            AuditEntryAction(r.Action),
 		}
 		if len(r.Details) > 0 && r.DetailsKind.Valid {
 			details, derr := auditDetailsFromStored(r.DetailsKind.String, r.Details)

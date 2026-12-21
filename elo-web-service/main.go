@@ -133,6 +133,8 @@ func main() {
 	// Users
 	router.GET("/users", strictWrapper.ListUsers)
 	router.PATCH("/users/:userId", append(editorAuth(), strictWrapper.PatchUser)...)
+	// Ends every session of a user — the revoke of a delegated account (ADR-43).
+	router.POST("/users/:userId/revoke-sessions", append(editorAuth(), strictWrapper.RevokeUserSessions)...)
 
 	// Matches. Creation is tenant-scoped (ADR-36 phase 7): POST under the
 	// owning tenant (registered with the other tenant routes); reads and edits
@@ -272,6 +274,11 @@ func main() {
 	authRouter.GET("/oauth2-callback", oauth2Handler.GoogleOAuth)
 	authRouter.GET("/me", oauth2Handler.DeserializeUser(), oauth2Handler.GetMe)
 	authRouter.PATCH("/me", oauth2Handler.DeserializeUser(), oauth2Handler.PatchMe)
+	// QR-code access (ADR-43): editors issue and poll invites; the redeem is
+	// public by nature — the token is the credential.
+	authRouter.POST("/invites", append(editorAuth(), strictWrapper.CreateInvite)...)
+	authRouter.GET("/invites/:inviteId", append(editorAuth(), strictWrapper.GetInvite)...)
+	authRouter.POST("/qr-login", oauth2Handler.QrLogin)
 
 	log.Fatal(router.Run(cfg.Config.Address))
 }

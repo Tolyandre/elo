@@ -71,6 +71,11 @@ AuditEntry:
       type: string
       nullable: true
       description: Display name of the acting user at read time; null for system events.
+    actor_auth_provider:
+      allOf:
+        - $ref: './common.yaml#/AuthType'
+      nullable: true
+      description: How the acting user authenticates (ADR-43); null for system events.
     entity_type:
       type: string
       enum: [match, game, player, club, tag, arena, tournament, tenant, user]

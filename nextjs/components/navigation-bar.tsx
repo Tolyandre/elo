@@ -24,6 +24,7 @@ import { useTenants } from "@/app/tenantsContext"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { TenantIcon } from "@/components/tenant-icon"
+import { UserName } from "@/components/user-name"
 import { Check, ChevronDown, CircleHelp, LogOut, LayoutGrid, Menu, Settings, SlidersHorizontal, Trophy, Users } from "lucide-react"
 import { SiGithub, SiGoogle } from "@icons-pack/react-simple-icons"
 
@@ -190,7 +191,7 @@ export function NavigationBar() {
                         Выйти
                       </>
                     } >
-                      {me.name}
+                      <UserName name={me.name} authType={me.authType} />
                     </ListItem>
                   );
                 }

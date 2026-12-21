@@ -2,14 +2,15 @@
 import type { Base58ID } from "@/lib/id";
 
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
-import { getMePromise, logout, User } from "./api";
+import { getMePromise, logout, type AuthType, type User } from "./api";
 import { useLocalStorage } from "@/hooks/useLocalStorage";
 import { deploymentKey } from "@/lib/deployment";
 
 // Cached /auth/me identity so canEdit gating keeps working while offline.
-const ME_CACHE_KEY = deploymentKey("me-cache-v1");
+// v2 adds the auth type (ADR-43); a v1 cache is simply not read.
+const ME_CACHE_KEY = deploymentKey("me-cache-v2");
 
-type MeCache = Pick<User, "id" | "name" | "can_edit" | "player_id">;
+type MeCache = Pick<User, "id" | "name" | "can_edit" | "player_id" | "auth_type">;
 
 function readMeCache(): MeCache | undefined {
     try {
@@ -24,6 +25,8 @@ export type MeState = {
   id: string | undefined;
   name: string | undefined;
   canEdit: boolean;
+  /** How this account authenticates (ADR-43): "delegated" is a QR-code account. */
+  authType: AuthType | undefined;
   playerId: Base58ID | undefined;
   isAuthenticated: boolean;
   /**
@@ -48,6 +51,7 @@ export const MeProvider = ({ children }: { children: ReactNode }) => {
   const [id, setId] = useState<string | undefined>(undefined);
   const [name, setName] = useState<string | undefined>(undefined);
   const [canEdit, setCanEdit] = useState<boolean>(false);
+  const [authType, setAuthType] = useState<AuthType | undefined>(undefined);
   const [playerId, setPlayerId] = useState<Base58ID | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(true);
   const [stamp, setStamp] = useState<number>(0);
@@ -68,6 +72,7 @@ export const MeProvider = ({ children }: { children: ReactNode }) => {
       setId(cached.id);
       setName(cached.name);
       setCanEdit(cached.can_edit ?? false);
+      setAuthType(cached.auth_type ?? undefined);
       setPlayerId(cached.player_id ?? undefined);
       setLoading(false);
       /* eslint-enable react-hooks/set-state-in-effect */
@@ -79,10 +84,12 @@ export const MeProvider = ({ children }: { children: ReactNode }) => {
         setId(user?.id);
         setName(user?.name);
         setCanEdit(user?.can_edit ?? false);
+        setAuthType(user?.auth_type ?? undefined);
         setPlayerId(user?.player_id ?? undefined);
         if (user) {
           localStorage.setItem(ME_CACHE_KEY, JSON.stringify({
             id: user.id, name: user.name, can_edit: user.can_edit, player_id: user.player_id,
+            auth_type: user.auth_type,
           } satisfies MeCache));
         } else {
           // 401 — the session is gone, the cached identity must go too.
@@ -105,6 +112,7 @@ export const MeProvider = ({ children }: { children: ReactNode }) => {
         setId(undefined);
         setName(undefined);
         setCanEdit(false);
+        setAuthType(undefined);
         setPlayerId(undefined);
       });
   };
@@ -118,6 +126,7 @@ export const MeProvider = ({ children }: { children: ReactNode }) => {
       id,
       name,
       canEdit,
+      authType,
       playerId,
       isAuthenticated: !!id,
       loading,

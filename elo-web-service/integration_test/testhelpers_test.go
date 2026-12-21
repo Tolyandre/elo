@@ -302,6 +302,7 @@ func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string
 	// Users (admin page): the edit-permission toggle and its audit trail.
 	r.GET("/users", strictWrapper.ListUsers)
 	r.PATCH("/users/:userId", o.DeserializeUser(), a.RequireEditor(), strictWrapper.PatchUser)
+	r.POST("/users/:userId/revoke-sessions", o.DeserializeUser(), a.RequireEditor(), strictWrapper.RevokeUserSessions)
 	// Tournaments (ADR-26): public reads, editor-gated organization, the
 	// self-registration behind the linked-player gate. Creation is
 	// tenant-scoped (ADR-36).
@@ -325,6 +326,10 @@ func setupRouterWithClients(pool *pgxpool.Pool, teseraBaseURL, bggBaseURL string
 	r.PATCH("/auth/me", o.DeserializeUser(), o.PatchMe)
 	r.POST("/auth/logout", o.LogoutUser)
 	r.GET("/auth/login", o.Login)
+	// QR-code access (ADR-43): editor-only issue and poll, public redeem.
+	r.POST("/auth/invites", o.DeserializeUser(), a.RequireEditor(), strictWrapper.CreateInvite)
+	r.GET("/auth/invites/:inviteId", o.DeserializeUser(), a.RequireEditor(), strictWrapper.GetInvite)
+	r.POST("/auth/qr-login", o.QrLogin)
 	// Markets: needed by the outcome-id idcodec roundtrip test (bet placement
 	// and the resolved-market outcome id).
 	r.GET("/markets", strictWrapper.ListMarkets)
@@ -608,17 +613,24 @@ func pgText(s string) pgtype.Text {
 	return pgtype.Text{String: s, Valid: true}
 }
 
+// googleUserParams builds the row of a Google-authenticated test user (ADR-43:
+// auth_type + auth_subject + name).
+func googleUserParams(userID idpkg.ID, allowEditing bool, subject, name string) db.CreateUserParams {
+	return db.CreateUserParams{
+		ID:           userID,
+		AllowEditing: allowEditing,
+		AuthType:     elo.AuthTypeGoogle,
+		AuthSubject:  pgtype.Text{String: subject, Valid: true},
+		Name:         name,
+	}
+}
+
 // createTestAdmin inserts a user with allow_editing=true and returns its ID.
 func createTestAdmin(t *testing.T, pool *pgxpool.Pool) idpkg.ID {
 	t.Helper()
 	q := db.New(pool)
 	id := newID(t)
-	uid, err := q.CreateUser(context.Background(), db.CreateUserParams{
-		ID:                  id,
-		AllowEditing:        true,
-		GoogleOauthUserID:   fmt.Sprintf("admin-%d", time.Now().UnixNano()),
-		GoogleOauthUserName: "Admin",
-	})
+	uid, err := q.CreateUser(context.Background(), googleUserParams(id, true, fmt.Sprintf("admin-%d", time.Now().UnixNano()), "Admin"))
 	if err != nil {
 		t.Fatalf("create admin user: %v", err)
 	}
@@ -635,12 +647,8 @@ func createTestUserWithID(t *testing.T, pool *pgxpool.Pool, allowEditing bool) (
 		t.Fatalf("generate user id: %v", err)
 	}
 	userID = uid.String()
-	if _, err := queries.CreateUser(context.Background(), db.CreateUserParams{
-		ID:                  idpkg.ID(userID),
-		AllowEditing:        allowEditing,
-		GoogleOauthUserID:   "test-user-with-id-" + userID,
-		GoogleOauthUserName: "Test User With ID",
-	}); err != nil {
+	if _, err := queries.CreateUser(context.Background(),
+		googleUserParams(idpkg.ID(userID), allowEditing, "test-user-with-id-"+userID, "Test User With ID")); err != nil {
 		t.Fatalf("create test user: %v", err)
 	}
 	token = sessionToken(t, pool, userID)

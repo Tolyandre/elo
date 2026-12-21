@@ -5,6 +5,7 @@ import { getAuditPagePromise, type AuditEntry } from "@/app/api";
 import type { Base58ID } from "@/lib/id";
 import { formatDateTime } from "@/lib/datetime";
 import { Card, CardContent } from "@/components/ui/card";
+import { UserName } from "@/components/user-name";
 import { AuditEntryRow } from "./audit-entry-row";
 
 /**
@@ -41,7 +42,7 @@ export function MatchAudit({ matchId }: { matchId: Base58ID }) {
                 {created && (
                     <p className="text-sm">
                         <span className="text-muted-foreground">Добавил: </span>
-                        <span className="font-medium">{created.actor_name}</span>
+                        <UserName name={created.actor_name ?? ""} authType={created.actor_auth_provider} className="font-medium" />
                         <span className="text-muted-foreground"> · {formatDateTime(created.created_at)}</span>
                     </p>
                 )}

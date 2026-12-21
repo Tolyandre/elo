@@ -271,6 +271,12 @@ counts the player's matches in the tenant's feed — it was tenant-independent
 until the feed rule was extended to it), and a note names the
 community the rating is from.
 
+A QR-code login (ADR-43) is a link like any other: the invite stores the
+granter's current community, and `/qr-login` lands the newcomer on
+`/?tenant=<id>` of the same mirror. The choice is the granter's, carried by
+the link the newcomer scanned — it enters through the query param, so it is
+no silent default, and the newcomer skips the chooser.
+
 **The global-arena concept is retired from the UI (phase 7).** The main
 page is the tenant's page, full stop: the nav item that used to say
 «Главная» is the current community — its icon and name, with the switcher

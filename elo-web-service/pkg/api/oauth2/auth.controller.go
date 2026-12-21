@@ -161,6 +161,20 @@ func (a *OAUTH2) GoogleOAuth(ctx *gin.Context) {
 		return
 	}
 
+	if err := a.startSession(ctx, userId); err != nil {
+		api.ErrorResponse(ctx, http.StatusInternalServerError, err)
+		return
+	}
+
+	setNonceCookie(ctx, loginID, "", 0)
+	api.SuccessMessageResponse(ctx, http.StatusOK, "User logged in successfully")
+}
+
+// startSession signs a user in (ADR-42): sweeps the sessions that have run
+// out, creates the session row and sets its token as the session cookie. Both
+// login methods end here — the Google callback and the QR-code redeem
+// (ADR-43).
+func (a *OAUTH2) startSession(ctx *gin.Context, userID id.ID) error {
 	ttl := time.Duration(cfg.Config.CookieTtlSeconds) * time.Second
 
 	// A login is the natural moment to sweep the sessions that have run out
@@ -171,20 +185,16 @@ func (a *OAUTH2) GoogleOAuth(ctx *gin.Context) {
 	}
 
 	sessionID := id.New()
-	if err := a.Queries.CreateAuthSession(ctx, db.CreateAuthSessionParams{ID: sessionID, UserID: userId}); err != nil {
-		api.ErrorResponse(ctx, http.StatusInternalServerError, err)
-		return
+	if err := a.Queries.CreateAuthSession(ctx, db.CreateAuthSessionParams{ID: sessionID, UserID: userID}); err != nil {
+		return err
 	}
 
-	token, err := CreateJwt(ttl, string(userId), sessionID)
+	token, err := CreateJwt(ttl, string(userID), sessionID)
 	if err != nil {
-		api.ErrorResponse(ctx, http.StatusInternalServerError, err)
-		return
+		return err
 	}
-
-	setNonceCookie(ctx, loginID, "", 0)
 	setTokenCookie(ctx, token, cfg.Config.CookieTtlSeconds)
-	api.SuccessMessageResponse(ctx, http.StatusOK, "User logged in successfully")
+	return nil
 }
 
 // newOAuthNonce returns the id of a login and its nonce: the id names the

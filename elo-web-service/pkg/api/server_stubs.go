@@ -47,3 +47,8 @@ func (s *StrictServer) AuthOAuth2Callback(ctx context.Context, _ AuthOAuth2Callb
 	s.auth.GoogleOAuth(ginCtxFromContext(ctx))
 	return nil, nil
 }
+
+func (s *StrictServer) RedeemInvite(ctx context.Context, _ RedeemInviteRequestObject) (RedeemInviteResponseObject, error) {
+	s.auth.QrLogin(ginCtxFromContext(ctx))
+	return nil, nil
+}

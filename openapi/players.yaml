@@ -575,10 +575,12 @@ Player:
     geologist_name:
       type: string
       nullable: true
-    user_id:
-      allOf:
-        - $ref: './common.yaml#/Base58ID'
-      nullable: true
+    user_ids:
+      type: array
+      items:
+        $ref: './common.yaml#/Base58ID'
+      description: >-
+        The accounts controlling the player — several may (ADR-43).
     rank:
       $ref: '#/HistoryRank'
       description: >-

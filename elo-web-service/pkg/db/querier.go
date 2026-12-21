@@ -66,6 +66,10 @@ type Querier interface {
 	// The champion is invalidated by a post-completion bracket change (an edit
 	// cascade); the tournament re-runs its final and completes again.
 	ClearTournamentWinner(ctx context.Context, argID id.ID) error
+	// Redeems a code in one statement: the row is claimed only while it is unused
+	// and unexpired, so two scans of one code cannot both succeed (ADR-43). No
+	// row means the token is unknown, already used or expired.
+	ConsumeLoginInvite(ctx context.Context, tokenHash string) (LoginInvite, error)
 	// The matches_count subquery of ListArenas for a single arena: the by-game
 	// and by-tournament lookups need the count without re-running the whole list.
 	CountArenaMatches(ctx context.Context, arenaID id.ID) (int64, error)
@@ -86,6 +90,9 @@ type Querier interface {
 	CreateClub(ctx context.Context, arg CreateClubParams) (Club, error)
 	CreateEloSettings(ctx context.Context, arg CreateEloSettingsParams) error
 	CreateGameTable(ctx context.Context, arg CreateGameTableParams) (GameTable, error)
+	// Login invites (ADR-43): the QR codes an editor issues so a player can sign
+	// in without an account. Only the hash of the token is stored.
+	CreateLoginInvite(ctx context.Context, arg CreateLoginInviteParams) (LoginInvite, error)
 	// Every market belongs to a tenant (ADR-36): the create path is
 	// POST /tenants/{id}/markets and the auto-created tournament_winner market
 	// inherits the tournament's tenant.
@@ -114,6 +121,9 @@ type Querier interface {
 	CreateTournamentSeat(ctx context.Context, arg CreateTournamentSeatParams) error
 	CreateTournamentSlot(ctx context.Context, arg CreateTournamentSlotParams) (TournamentSlot, error)
 	CreateTournamentWinnerParams(ctx context.Context, arg CreateTournamentWinnerParamsParams) error
+	// A provider-backed account carries auth_type + auth_subject + name; a
+	// delegated one carries auth_type = 'delegated', its player, its granter and
+	// the name it was granted under (ADR-43).
 	CreateUser(ctx context.Context, arg CreateUserParams) (id.ID, error)
 	CreateWinStreakParams(ctx context.Context, arg CreateWinStreakParamsParams) error
 	// The two fixed Да/Нет outcomes of a win_streak market.
@@ -141,6 +151,10 @@ type Querier interface {
 	DeleteArenaStats(ctx context.Context, arenaID id.ID) error
 	DeleteAuthSession(ctx context.Context, argID id.ID) (int64, error)
 	DeleteClub(ctx context.Context, argID id.ID) (Club, error)
+	// A delegated account without its player is meaningless (its whole identity
+	// is "this player, on this granter's word"), so deleting the player deletes
+	// them; provider-backed accounts are merely unlinked (ON DELETE SET NULL).
+	DeleteDelegatedUsersByPlayer(ctx context.Context, playerID id.ID) (int64, error)
 	DeleteEloSettings(ctx context.Context, effectiveDate pgtype.Timestamptz) error
 	DeleteExpiredGameTables(ctx context.Context) error
 	DeleteGame(ctx context.Context, argID id.ID) (Game, error)
@@ -158,6 +172,9 @@ type Querier interface {
 	// Removes sessions whose last renewal is older than the token TTL: no token
 	// for them can still validate (ADR-42). Called on login.
 	DeleteStaleAuthSessions(ctx context.Context, lastSeenAt time.Time) (int64, error)
+	// Removes the codes that expired before the given time: none can be redeemed
+	// any more. Called when a code is issued.
+	DeleteStaleLoginInvites(ctx context.Context, expiresAt time.Time) error
 	// Single delete covering match AND market settlements of «Синие люди»'s main
 	// arena (the settlement sweep's anchor — ADR-36). Other clubs' market rows are
 	// removed by the per-market deletes in UnsettleMarketsFromDate, in each
@@ -173,6 +190,9 @@ type Querier interface {
 	// from the submitted set. An empty array removes everyone.
 	DeleteTournamentParticipantsNotIn(ctx context.Context, arg DeleteTournamentParticipantsNotInParams) error
 	DeleteUser(ctx context.Context, argID id.ID) error
+	// Ends every session of a user — the revoke of a delegated account (ADR-43);
+	// the account row and its audit trail stay.
+	DeleteUserSessions(ctx context.Context, userID id.ID) error
 	// The subset of @game_ids whose game_mode is coop — the batch form behind
 	// RejectCoopGames (ADR-33). Unknown ids pass through: the foreign keys
 	// surface them at the write.
@@ -225,12 +245,15 @@ type Querier interface {
 	// Old-name read for the rename audit trail (ADR-14).
 	GetClubByID(ctx context.Context, argID id.ID) (Club, error)
 	GetCountMatchesByGame(ctx context.Context, gameID id.ID) (int64, error)
+	// The one delegated account of a (player, granter) pair (ADR-43).
+	GetDelegatedUser(ctx context.Context, arg GetDelegatedUserParams) (UserAccount, error)
 	GetEloSettingsForDate(ctx context.Context, effectiveDate pgtype.Timestamptz) (GetEloSettingsForDateRow, error)
 	GetGameByID(ctx context.Context, argID id.ID) (Game, error)
 	GetGameByName(ctx context.Context, name string) (Game, error)
 	GetGameTable(ctx context.Context, argID id.ID) (GameTable, error)
 	GetGameTableForUpdate(ctx context.Context, argID id.ID) (GameTable, error)
 	GetLatestEloSettings(ctx context.Context) (GetLatestEloSettingsRow, error)
+	GetLoginInvite(ctx context.Context, argID id.ID) (LoginInvite, error)
 	GetMarket(ctx context.Context, argID id.ID) (GetMarketRow, error)
 	// Ordered bet stream used to reconstruct the market's price history by
 	// replaying the LMSR from its creation state q=0.
@@ -343,11 +366,12 @@ type Querier interface {
 	// position) address used for deterministic ordering and display) and its
 	// seat count.
 	GetTournamentSlot(ctx context.Context, argID id.ID) (GetTournamentSlotRow, error)
-	GetUser(ctx context.Context, argID id.ID) (User, error)
-	GetUserByGoogleOAuthUserID(ctx context.Context, googleOauthUserID string) (User, error)
+	GetUser(ctx context.Context, argID id.ID) (UserAccount, error)
+	// Resolves a provider-backed account by its provider identity (ADR-43).
+	GetUserByAuthSubject(ctx context.Context, arg GetUserByAuthSubjectParams) (UserAccount, error)
 	// JWT fallback: resolves a user by the old SERIAL int id (ADR-08). Used when the
 	// JWT "sub" claim is a bare int (pre-migration token) that isn't a valid UUID.
-	GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.Int4) (User, error)
+	GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.Int4) (UserAccount, error)
 	GetWinStreakParams(ctx context.Context, marketID id.ID) (MarketWinStreakParam, error)
 	// The cached payload, or no row when there is none for the key or it was
 	// computed against an older counter value.
@@ -433,7 +457,9 @@ type Querier interface {
 	// per-type feed (admin tabs — the games tab mixes game and tag events). The
 	// cursor is the (created_at, id) row of the last returned event. The user
 	// join is LEFT since ADR-26: system events (the grand-final-deadline
-	// auto-cancel) carry a NULL actor.
+	// auto-cancel) carry a NULL actor. The name comes from user_accounts, so a
+	// delegated account reads as "<player> по доверенности <granter>" (ADR-43);
+	// the auth type lets clients mark it with its own icon.
 	ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error)
 	// The camps of a set of matches — the [{id, name}] payload of the match
 	// response (the old match.tournaments shape).
@@ -527,6 +553,7 @@ type Querier interface {
 	ListOverdueWinStreakMarketsAtDate(ctx context.Context, closesAt pgtype.Timestamptz) ([]ListOverdueWinStreakMarketsAtDateRow, error)
 	// Participants of several tournaments in registration order (the list read).
 	ListParticipantsOfTournaments(ctx context.Context, tournamentIds []id.ID) ([]ListParticipantsOfTournamentsRow, error)
+	// Every user↔player link; a player may have several users (ADR-43).
 	ListPlayerUserLinks(ctx context.Context) ([]ListPlayerUserLinksRow, error)
 	// The UTC years the player has feed matches in, newest first — the year
 	// switcher of the review page.
@@ -624,10 +651,12 @@ type Querier interface {
 	ListTournamentSlots(ctx context.Context, tournamentID id.ID) ([]ListTournamentSlotsRow, error)
 	// The /tournaments list: live tournaments first, then finished ones.
 	ListTournaments(ctx context.Context) ([]Tournament, error)
-	// Resolves the (unique) controlling user for each linked player; used to route
-	// per-user SSE events (table invites, match notifications).
+	// Resolves every user controlling each linked player (several may, ADR-43);
+	// used to route per-user SSE events (table invites, match notifications).
 	ListUserIDsByPlayerIDs(ctx context.Context, dollar_1 []id.ID) ([]ListUserIDsByPlayerIDsRow, error)
-	ListUsers(ctx context.Context) ([]User, error)
+	// The read model of every user (user_accounts, ADR-43): a delegated account's
+	// display name is composed from its player and granter.
+	ListUsers(ctx context.Context) ([]UserAccount, error)
 	// Serializes market mutations (bets and guarantee joins) on the market row so
 	// concurrent writers cannot compute the AMM state from stale b/q.
 	LockMarket(ctx context.Context, argID id.ID) error
@@ -661,6 +690,8 @@ type Querier interface {
 	// (cancellation is carried by the status column).
 	ResolveMarket(ctx context.Context, arg ResolveMarketParams) error
 	SetGameTableHost(ctx context.Context, arg SetGameTableHostParams) (GameTable, error)
+	// Records which account the redeemed code let in.
+	SetLoginInviteUser(ctx context.Context, arg SetLoginInviteUserParams) error
 	// Organizer adjustment (ADR-26, ADR-30): only for slots with zero linked
 	// matches. A NULL argument leaves the current value in place.
 	SetSlotAdjustment(ctx context.Context, arg SetSlotAdjustmentParams) error

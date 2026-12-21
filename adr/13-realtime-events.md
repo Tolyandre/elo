@@ -71,9 +71,9 @@ scale, revisit if the players query (3× `GetPlayersWithRank`) ever becomes hot.
 
 ### Skull King invites are transient
 
-`CreateTable` resolves the user controlling each picked player
-(`users.player_id` is unique — 1:1) and sends a `table-invite` event to their
-`user:<uuid>` topic (never the host). The client pops a toast with a "Войти"
+`CreateTable` resolves the users controlling each picked player (several
+may, ADR-43) and sends a `table-invite` event to each of their
+`user:<uuid>` topics (never the host). The client pops a toast with a "Войти"
 action deep-linking to `?join=<tableId>`, which auto-joins. **Users who had the
 app closed miss the invite** and fall back to the "Активные столы" lobby list —
 acceptable because tables are ephemeral (1-day expiry) and invites are only

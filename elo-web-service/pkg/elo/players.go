@@ -316,6 +316,12 @@ func (s *PlayerService) DeletePlayer(ctx context.Context, playerID id.ID, actor 
 	// name without a pre-read.
 	var deleted db.Player
 	err := RunInTx(ctx, s.Pool, func(q *db.Queries) error {
+		// The delegated accounts of the player go with it: their whole
+		// identity is this player on a granter's word, and their sessions end
+		// with them (ADR-43). Provider-backed accounts are only unlinked.
+		if _, derr := q.DeleteDelegatedUsersByPlayer(ctx, playerID); derr != nil {
+			return derr
+		}
 		var derr error
 		deleted, derr = q.DeletePlayer(ctx, playerID)
 		if derr != nil {

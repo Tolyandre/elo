@@ -53,13 +53,15 @@ A match write and the event processor reach markets and tournaments through two 
 | Audit | `pkg/elo/audit.go`, `pkg/audit`, `pkg/api/server_audit.go` | `audit.sql` | `audit.yaml` |
 | Live events | `pkg/realtime`, `pkg/api/sse.go`, `events_mux.go` | — | not in the spec (SSE) |
 | Login, sessions (ADR-42) | `pkg/api/oauth2`, `pkg/api/cors.go` | `users.sql`, `auth_sessions.sql` | `auth.yaml` |
+| Delegated access, QR invites (ADR-43) | `pkg/elo/login_invites.go`, `pkg/api/server_login_invites.go`, `pkg/api/oauth2/login_invite.go` | `login_invites.sql`, `users.sql` | `auth.yaml`, `users.yaml` |
 
 ## Database
 
 - **Queries:** `pkg/db/query/*.sql` → `sqlc generate` (run in `elo-web-service/`). `pkg/db/*.sql.go`, `models.go` and `querier.go` are generated — never edit them.
 - **Schema migrations are up-only:** `migrations/NNN_description.up.sql`, embedded via `embed_migrations.go`. No down files — to roll back, write a new forward migration. `084_schema.up.sql` is the squash baseline new databases start from; an existing database at version 084 skips it. Verify with `make dev-migrate` or `make dev-up`.
 - **Data migrations** (`pkg/db/migrate_data.go`, run on startup) upgrade stored versioned documents; `pkg/db.MigrateCalculatorData` keeps `matches.calculator_data` at the current version.
-- **Key tables:** `tenants`, `clubs`, `player_club_membership`, `players`, `games`, `matches`, `match_scores`, `player_ratings`, `users`, `auth_sessions` (one row per login; a session JWT is valid while its row exists, ADR-42), plus the arena, market, tournament and game-table families. Tenant membership is derived from club stints and evaluated at read time (`tenant_match_in_feed`, migration 088) — `matches`, `players` and `games` carry no tenant column by design.
+- **Key tables:** `tenants`, `clubs`, `player_club_membership`, `players`, `games`, `matches`, `match_scores`, `player_ratings`, `users`, `auth_sessions` (one row per login; a session JWT is valid while its row exists, ADR-42), `login_invites` (the single-use QR codes, ADR-43) plus the arena, market, tournament and game-table families. Tenant membership is derived from club stints and evaluated at read time (`tenant_match_in_feed`, migration 088) — `matches`, `players` and `games` carry no tenant column by design.
+- **Users (ADR-43):** identity is provider-neutral — `auth_type` (`google` | `delegated`) + `auth_subject`, unique per type. Read users through the `user_accounts` view (`GetUser`, `ListUsers`): its `display_name` composes a delegated account as «<player> по доверенности <granter>» at read time. Several users may control one player; one user controls at most one.
 
 ## Documents and versioned mechanics
 

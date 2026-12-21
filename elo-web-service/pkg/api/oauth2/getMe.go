@@ -1,11 +1,10 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/tolyandre/elo-web-service/pkg/api"
+	api "github.com/tolyandre/elo-web-service/pkg/api"
 	"github.com/tolyandre/elo-web-service/pkg/elo"
 	"github.com/tolyandre/elo-web-service/pkg/id"
 )
@@ -14,6 +13,7 @@ type userJson struct {
 	Id       string  `json:"id"`
 	Name     string  `json:"name"`
 	CanEdit  bool    `json:"can_edit"`
+	AuthType string  `json:"auth_type"`
 	PlayerID *string `json:"player_id"`
 }
 
@@ -36,16 +36,24 @@ func (a *OAUTH2) GetMe(ctx *gin.Context) {
 
 	api.SuccessDataResponse(ctx, userJson{
 		Id:       string(user.ID.Base58()),
-		Name:     user.GoogleOauthUserName,
+		Name:     user.DisplayName,
 		CanEdit:  user.AllowEditing,
+		AuthType: user.AuthType,
 		PlayerID: playerID,
 	})
 }
 
 func (a *OAUTH2) PatchMe(ctx *gin.Context) {
-	userID, err := api.MustGetCurrentUserId(ctx)
+	user, err := api.MustGetCurrentUser(ctx, a.UserService)
 	if err != nil {
 		api.ErrorResponse(ctx, http.StatusUnauthorized, err)
+		return
+	}
+
+	// A delegated account's player is the one its QR code was issued for: it
+	// cannot move itself to another player (ADR-43).
+	if user.AuthType == elo.AuthTypeDelegated {
+		api.ErrorResponse(ctx, http.StatusForbidden, "a delegated account cannot change its player")
 		return
 	}
 
@@ -64,11 +72,9 @@ func (a *OAUTH2) PatchMe(ctx *gin.Context) {
 		playerID = body.PlayerID
 	}
 
-	if err := a.UserService.SetUserPlayer(ctx.Request.Context(), userID, playerID); err != nil {
-		if errors.Is(err, elo.ErrPlayerAlreadyLinked) {
-			api.ErrorResponse(ctx, http.StatusConflict, err)
-			return
-		}
+	// Several accounts may control one player (ADR-43), so a player that other
+	// accounts already control links like any other.
+	if err := a.UserService.SetUserPlayer(ctx.Request.Context(), user.ID, playerID); err != nil {
 		api.ErrorResponse(ctx, http.StatusInternalServerError, err)
 		return
 	}

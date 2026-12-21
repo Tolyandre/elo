@@ -167,6 +167,10 @@ components:
     # Users
     User:
       $ref: './users.yaml#/User'
+    AuthType:
+      $ref: './common.yaml#/AuthType'
+    LoginInvite:
+      $ref: './auth.yaml#/LoginInvite'
 
     # Markets
     SettlementDetail:
@@ -378,6 +382,8 @@ paths:
     $ref: './users.yaml#/UsersCollection'
   /users/{userId}:
     $ref: './users.yaml#/UserItem'
+  /users/{userId}/revoke-sessions:
+    $ref: './users.yaml#/UserRevokeSessions'
 
   # Markets
   /markets:
@@ -400,6 +406,12 @@ paths:
     $ref: './auth.yaml#/AuthLogout'
   /auth/me:
     $ref: './auth.yaml#/AuthMe'
+  /auth/invites:
+    $ref: './auth.yaml#/AuthInvites'
+  /auth/invites/{inviteId}:
+    $ref: './auth.yaml#/AuthInviteItem'
+  /auth/qr-login:
+    $ref: './auth.yaml#/AuthQrLogin'
 
   # Admin
   /audit:

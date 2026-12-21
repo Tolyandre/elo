@@ -9,6 +9,7 @@ function entry(partial: Partial<AuditEntry>): AuditEntry {
         created_at: new Date("2026-08-01T12:00:00Z"),
         actor_user_id: "uid" as Base58ID,
         actor_name: "Иван",
+        actor_auth_provider: null,
         entity_type: "game",
         entity_id: "eid" as Base58ID,
         action: "created",

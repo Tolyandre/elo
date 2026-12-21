@@ -12,6 +12,7 @@ import (
 type AuthHandlers interface {
 	Login(ctx *gin.Context)
 	GoogleOAuth(ctx *gin.Context)
+	QrLogin(ctx *gin.Context)
 	LogoutUser(ctx *gin.Context)
 	GetMe(ctx *gin.Context)
 	PatchMe(ctx *gin.Context)

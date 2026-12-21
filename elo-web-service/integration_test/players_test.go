@@ -20,8 +20,8 @@ import (
 )
 
 // createTestUser inserts a user row and returns a signed JWT for that user.
-
-// createTestUser inserts a user row and returns a signed JWT for that user.
+// The provider subject is derived from the user id: a test may create several
+// of these users, and (auth_type, auth_subject) is unique (ADR-43).
 func createTestUser(t *testing.T, pool *pgxpool.Pool, allowEditing bool) string {
 	t.Helper()
 	queries := db.New(pool)
@@ -29,12 +29,7 @@ func createTestUser(t *testing.T, pool *pgxpool.Pool, allowEditing bool) string 
 	if err != nil {
 		t.Fatalf("generate user id: %v", err)
 	}
-	userID, err := queries.CreateUser(context.Background(), db.CreateUserParams{
-		ID:                  idpkg.ID(uid.String()),
-		AllowEditing:        allowEditing,
-		GoogleOauthUserID:   "test-user-001",
-		GoogleOauthUserName: "Test User",
-	})
+	userID, err := queries.CreateUser(context.Background(), googleUserParams(idpkg.ID(uid.String()), allowEditing, "test-user-"+uid.String(), "Test User"))
 	if err != nil {
 		t.Fatalf("create test user: %v", err)
 	}

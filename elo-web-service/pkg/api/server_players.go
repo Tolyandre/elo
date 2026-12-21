@@ -67,10 +67,12 @@ func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersReque
 	if err != nil {
 		return nil, err
 	}
-	playerUserMap := make(map[id.ID]id.ID, len(userLinks))
+	// Several accounts may control one player (ADR-43); the links are
+	// grouped per player for the response.
+	playerUserMap := make(map[id.ID][]id.ID, len(userLinks))
 	for _, link := range userLinks {
 		if link.PlayerID != nil {
-			playerUserMap[*link.PlayerID] = link.UserID
+			playerUserMap[*link.PlayerID] = append(playerUserMap[*link.PlayerID], link.UserID)
 		}
 	}
 
@@ -90,10 +92,10 @@ func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersReque
 	if arenaID.IsZero() {
 		result := make([]Player, 0, len(dbPlayers))
 		for _, p := range dbPlayers {
-			var userID *id.ID
+			var userIDs *[]id.ID
 			var geologistName *string
-			if uid, ok := playerUserMap[p.ID]; ok {
-				userID = &uid
+			if uids, ok := playerUserMap[p.ID]; ok {
+				userIDs = &uids
 			}
 			if gn, ok := geologistNameMap[string(p.ID)]; ok {
 				geologistName = &gn
@@ -102,7 +104,7 @@ func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersReque
 				Id:            p.ID,
 				Name:          p.Name,
 				GeologistName: geologistName,
-				UserId:        userID,
+				UserIds:       userIDs,
 			})
 		}
 		return ListPlayers200JSONResponse{Status: StatusSuccess, Data: result}, nil
@@ -113,10 +115,10 @@ func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersReque
 		dayAgo := dayAgoByID[p.ID]
 		weekAgo := weekAgoByID[p.ID]
 
-		var userID *id.ID
+		var userIDs *[]id.ID
 		var geologistName *string
-		if uid, ok := playerUserMap[p.ID]; ok {
-			userID = &uid
+		if uids, ok := playerUserMap[p.ID]; ok {
+			userIDs = &uids
 		}
 		if gn, ok := geologistNameMap[string(p.ID)]; ok {
 			geologistName = &gn
@@ -142,7 +144,7 @@ func (s *StrictServer) ListPlayers(ctx context.Context, request ListPlayersReque
 			Id:            p.ID,
 			Name:          p.Name,
 			GeologistName: geologistName,
-			UserId:        userID,
+			UserIds:       userIDs,
 			Rank: &HistoryRank{
 				Now: EloRank{
 					Rating:                    p.Elo,

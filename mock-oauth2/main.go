@@ -107,8 +107,10 @@ func listUsers(ctx context.Context) ([]identity, error) {
 	if dbpool == nil {
 		return nil, fmt.Errorf("DB_DSN is not configured")
 	}
+	// Only provider-backed accounts can sign in here; delegated ones have no
+	// provider identity (ADR-43).
 	rows, err := dbpool.Query(ctx,
-		`SELECT google_oauth_user_id, google_oauth_user_name FROM users ORDER BY google_oauth_user_name`)
+		`SELECT auth_subject, name FROM users WHERE auth_type = 'google' ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}

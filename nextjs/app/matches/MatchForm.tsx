@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { LoadingRows } from "@/components/loading-rows";
 import { LoginLink } from "@/components/login-link";
+import { NoEditPermissionAlert } from "@/components/auth-warning";
 import { PlayerMultiSelect } from "@/components/player-multi-select";
 import { ClubIcons } from "@/components/player-name";
 import { GameCombobox } from "@/components/game-combobox";
@@ -58,15 +59,7 @@ export function MatchFormAuthAlerts() {
                     </AlertDescription>
                 </Alert>
             )}
-            {!me.loading && me.id && !me.canEdit && (
-                <Alert>
-                    <AlertCircleIcon />
-                    <AlertTitle><b>{me.name}</b> пока не можете добавлять партии</AlertTitle>
-                    <AlertDescription>
-                        <p>Кто-то должен разрешить вам доступ</p>
-                    </AlertDescription>
-                </Alert>
-            )}
+            {!me.loading && me.id && !me.canEdit && <NoEditPermissionAlert />}
         </>
     );
 }

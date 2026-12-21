@@ -146,6 +146,18 @@ type GameTag struct {
 	TagID  id.ID `json:"tag_id"`
 }
 
+type LoginInvite struct {
+	ID              id.ID              `json:"id"`
+	TokenHash       string             `json:"token_hash"`
+	PlayerID        id.ID              `json:"player_id"`
+	TenantID        *id.ID             `json:"tenant_id"`
+	CreatedByUserID id.ID              `json:"created_by_user_id"`
+	CreatedAt       time.Time          `json:"created_at"`
+	ExpiresAt       time.Time          `json:"expires_at"`
+	UsedAt          pgtype.Timestamptz `json:"used_at"`
+	UsedUserID      *id.ID             `json:"used_user_id"`
+}
+
 type Market struct {
 	ID                id.ID              `json:"id"`
 	MarketType        string             `json:"market_type"`
@@ -324,12 +336,26 @@ type TournamentSlotMatch struct {
 }
 
 type User struct {
-	ID                  id.ID       `json:"id"`
-	AllowEditing        bool        `json:"allow_editing"`
-	GoogleOauthUserID   string      `json:"google_oauth_user_id"`
-	GoogleOauthUserName string      `json:"google_oauth_user_name"`
-	PlayerID            *id.ID      `json:"player_id"`
-	LegacyIntID         pgtype.Int4 `json:"legacy_int_id"`
+	ID                id.ID       `json:"id"`
+	AllowEditing      bool        `json:"allow_editing"`
+	AuthSubject       pgtype.Text `json:"auth_subject"`
+	Name              string      `json:"name"`
+	PlayerID          *id.ID      `json:"player_id"`
+	LegacyIntID       pgtype.Int4 `json:"legacy_int_id"`
+	AuthType          string      `json:"auth_type"`
+	DelegatedByUserID *id.ID      `json:"delegated_by_user_id"`
+}
+
+type UserAccount struct {
+	ID                id.ID       `json:"id"`
+	AllowEditing      bool        `json:"allow_editing"`
+	AuthType          string      `json:"auth_type"`
+	AuthSubject       pgtype.Text `json:"auth_subject"`
+	Name              string      `json:"name"`
+	PlayerID          *id.ID      `json:"player_id"`
+	LegacyIntID       pgtype.Int4 `json:"legacy_int_id"`
+	DelegatedByUserID *id.ID      `json:"delegated_by_user_id"`
+	DisplayName       string      `json:"display_name"`
 }
 
 type YearReviewCache struct {

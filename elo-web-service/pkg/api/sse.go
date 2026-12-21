@@ -100,16 +100,19 @@ func (a *API) broadcastDataChange(matches, players bool) {
 
 // matchRecordedPayload is the "match-recorded" SSE frame. The id field is
 // typed: its JSON hook emits the short wire form even though SSE frames bypass
-// the JSON DTO layer (ADR-12).
+// the JSON DTO layer (ADR-12). The actor's auth type travels with the name so
+// clients mark it with the right icon (ADR-43).
 type matchRecordedPayload struct {
-	MatchID   id.ID  `json:"match_id"`
-	ActorName string `json:"actor_name"`
+	MatchID       id.ID  `json:"match_id"`
+	ActorName     string `json:"actor_name"`
+	ActorAuthType string `json:"actor_auth_type"`
 }
 
-// notifyMatchRecorded sends a match-recorded event to the user controlling
-// each match player, except the acting editor (they know what they did).
-// Failures are silent: a missed notification must never fail the write.
-func (a *API) notifyMatchRecorded(ctx context.Context, matchID id.ID, playerIDs []id.ID, actorUserID id.ID, actorName string) {
+// notifyMatchRecorded sends a match-recorded event to the users controlling
+// each match player (several may, ADR-43), except the acting editor (they know
+// what they did). Failures are silent: a missed notification must never fail
+// the write.
+func (a *API) notifyMatchRecorded(ctx context.Context, matchID id.ID, playerIDs []id.ID, actorUserID id.ID, actorName, actorAuthType string) {
 	if len(playerIDs) == 0 {
 		return
 	}
@@ -119,7 +122,7 @@ func (a *API) notifyMatchRecorded(ctx context.Context, matchID id.ID, playerIDs 
 	}
 	payload, err := json.Marshal(realtime.SSEEvent{
 		Type: "match-recorded",
-		Data: matchRecordedPayload{MatchID: matchID, ActorName: actorName},
+		Data: matchRecordedPayload{MatchID: matchID, ActorName: actorName, ActorAuthType: actorAuthType},
 	})
 	if err != nil {
 		return

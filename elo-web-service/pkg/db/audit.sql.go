@@ -52,14 +52,15 @@ SELECT
     a.id,
     a.created_at,
     a.actor_user_id,
-    u.google_oauth_user_name AS actor_name,
+    u.display_name AS actor_name,
+    u.auth_type AS actor_auth_provider,
     a.entity_type,
     a.entity_id,
     a.action,
     a.details_kind,
     a.details
 FROM audit_log a
-LEFT JOIN users u ON u.id = a.actor_user_id
+LEFT JOIN user_accounts u ON u.id = a.actor_user_id
 WHERE ($1::text[] IS NULL OR a.entity_type = ANY($1::text[]))
   AND ($2::uuid IS NULL OR a.entity_id = $2::uuid)
   AND (
@@ -80,15 +81,16 @@ type ListAuditEventsParams struct {
 }
 
 type ListAuditEventsRow struct {
-	ID          id.ID           `json:"id"`
-	CreatedAt   time.Time       `json:"created_at"`
-	ActorUserID *id.ID          `json:"actor_user_id"`
-	ActorName   pgtype.Text     `json:"actor_name"`
-	EntityType  string          `json:"entity_type"`
-	EntityID    id.ID           `json:"entity_id"`
-	Action      string          `json:"action"`
-	DetailsKind pgtype.Text     `json:"details_kind"`
-	Details     json.RawMessage `json:"details"`
+	ID                id.ID           `json:"id"`
+	CreatedAt         time.Time       `json:"created_at"`
+	ActorUserID       *id.ID          `json:"actor_user_id"`
+	ActorName         pgtype.Text     `json:"actor_name"`
+	ActorAuthProvider pgtype.Text     `json:"actor_auth_provider"`
+	EntityType        string          `json:"entity_type"`
+	EntityID          id.ID           `json:"entity_id"`
+	Action            string          `json:"action"`
+	DetailsKind       pgtype.Text     `json:"details_kind"`
+	Details           json.RawMessage `json:"details"`
 }
 
 // Latest-first audit feed. Optional entity filter (one or more entity types)
@@ -96,7 +98,9 @@ type ListAuditEventsRow struct {
 // per-type feed (admin tabs — the games tab mixes game and tag events). The
 // cursor is the (created_at, id) row of the last returned event. The user
 // join is LEFT since ADR-26: system events (the grand-final-deadline
-// auto-cancel) carry a NULL actor.
+// auto-cancel) carry a NULL actor. The name comes from user_accounts, so a
+// delegated account reads as "<player> по доверенности <granter>" (ADR-43);
+// the auth type lets clients mark it with its own icon.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]ListAuditEventsRow, error) {
 	rows, err := q.db.Query(ctx, listAuditEvents,
 		arg.EntityTypes,
@@ -117,6 +121,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.CreatedAt,
 			&i.ActorUserID,
 			&i.ActorName,
+			&i.ActorAuthProvider,
 			&i.EntityType,
 			&i.EntityID,
 			&i.Action,

@@ -4,6 +4,38 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertCircleIcon } from "lucide-react";
 import { useMe } from "@/app/meContext";
 import { LoginLink } from "@/components/login-link";
+import { UserName } from "@/components/user-name";
+
+/**
+ * The "signed in, but cannot record matches" alert, shared by the forms. A
+ * delegated account (ADR-43) gets its own wording: it can never be granted the
+ * permission, so "someone must allow you" would be a dead end. The name carries
+ * the icon of the account type, like every user name.
+ */
+export function NoEditPermissionAlert() {
+    const me = useMe();
+    const name = <UserName name={me.name} authType={me.authType} className="font-medium" />;
+
+    if (me.authType === "delegated") {
+        return (
+            <Alert>
+                <AlertCircleIcon />
+                <AlertTitle>{name} — вход по доверенности, партии записывать нельзя</AlertTitle>
+                <AlertDescription>
+                    Записывать партии могут только аккаунты с входом через Google и правом редактирования
+                </AlertDescription>
+            </Alert>
+        );
+    }
+
+    return (
+        <Alert>
+            <AlertCircleIcon />
+            <AlertTitle>{name} пока не можете добавлять партии</AlertTitle>
+            <AlertDescription>Кто-то должен разрешить вам доступ</AlertDescription>
+        </Alert>
+    );
+}
 
 /**
  * Shows an alert if the user is not logged in or lacks edit permission.
@@ -35,13 +67,7 @@ export function AuthWarning({ table = false }: { table?: boolean }) {
     }
 
     if (!me.canEdit) {
-        return (
-            <Alert>
-                <AlertCircleIcon />
-                <AlertTitle><b>{me.name}</b> пока не можете добавлять партии</AlertTitle>
-                <AlertDescription>Кто-то должен разрешить вам доступ</AlertDescription>
-            </Alert>
-        );
+        return <NoEditPermissionAlert />;
     }
 
     return null;

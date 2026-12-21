@@ -11,19 +11,22 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
 -- per-type feed (admin tabs — the games tab mixes game and tag events). The
 -- cursor is the (created_at, id) row of the last returned event. The user
 -- join is LEFT since ADR-26: system events (the grand-final-deadline
--- auto-cancel) carry a NULL actor.
+-- auto-cancel) carry a NULL actor. The name comes from user_accounts, so a
+-- delegated account reads as "<player> по доверенности <granter>" (ADR-43);
+-- the auth type lets clients mark it with its own icon.
 SELECT
     a.id,
     a.created_at,
     a.actor_user_id,
-    u.google_oauth_user_name AS actor_name,
+    u.display_name AS actor_name,
+    u.auth_type AS actor_auth_provider,
     a.entity_type,
     a.entity_id,
     a.action,
     a.details_kind,
     a.details
 FROM audit_log a
-LEFT JOIN users u ON u.id = a.actor_user_id
+LEFT JOIN user_accounts u ON u.id = a.actor_user_id
 WHERE (sqlc.narg('entity_types')::text[] IS NULL OR a.entity_type = ANY(sqlc.narg('entity_types')::text[]))
   AND (sqlc.narg('entity_id')::uuid IS NULL OR a.entity_id = sqlc.narg('entity_id')::uuid)
   AND (

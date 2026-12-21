@@ -84,3 +84,6 @@ validate. The table thus holds active sessions only, without a scheduled job.
 - `GET /users` stays public in this iteration: an anonymous visitor can see
   other users' permissions. Gating it is a separate, permission-related
   change.
+- A second login method ends in the same session: the QR-code redeem
+  (ADR-43) calls the `startSession` the Google callback was cut down to, and
+  its tokens are as revocable as any other's.

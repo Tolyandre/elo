@@ -26,12 +26,7 @@ func createNamedTestUser(t *testing.T, pool *pgxpool.Pool, googleID, name string
 	if err != nil {
 		t.Fatalf("generate user id: %v", err)
 	}
-	userID, err := queries.CreateUser(context.Background(), db.CreateUserParams{
-		ID:                  idpkg.ID(uid.String()),
-		AllowEditing:        true,
-		GoogleOauthUserID:   googleID,
-		GoogleOauthUserName: name,
-	})
+	userID, err := queries.CreateUser(context.Background(), googleUserParams(idpkg.ID(uid.String()), true, googleID, name))
 	if err != nil {
 		t.Fatalf("create test user: %v", err)
 	}

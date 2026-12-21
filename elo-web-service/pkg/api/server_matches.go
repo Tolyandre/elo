@@ -183,7 +183,7 @@ func (s *StrictServer) CreateTenantMatch(ctx context.Context, request CreateTena
 			for pid := range playerScores {
 				playerIDs = append(playerIDs, pid)
 			}
-			s.api.notifyMatchRecorded(ctx, match.ID, playerIDs, user.ID, user.GoogleOauthUserName)
+			s.api.notifyMatchRecorded(ctx, match.ID, playerIDs, user.ID, user.DisplayName, user.AuthType)
 		}
 	}
 

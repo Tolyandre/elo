@@ -44,7 +44,7 @@ func TestDomainStatusCode(t *testing.T) {
 		{"market not open", elo.ErrMarketNotOpen, http.StatusConflict},
 		{"camp dates exclude match", elo.ErrCampDatesExcludeMatch, http.StatusConflict},
 		{"match outside camp windows", elo.ErrMatchOutsideCampWindows, http.StatusConflict},
-		{"player already linked", elo.ErrPlayerAlreadyLinked, http.StatusConflict},
+		{"delegated user cannot edit", elo.ErrDelegatedUserCannotEdit, http.StatusConflict},
 		{"unique violation", pgUnique, http.StatusConflict},
 
 		// 422 Unprocessable Entity

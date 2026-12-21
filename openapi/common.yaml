@@ -49,3 +49,11 @@ Base58ID:
     and the idempotency key, so a repeated request with the same id returns
     the already-created entity. The backend also accepts the standard 36-char
     canonical UUID form for backward compatibility.
+
+# How an account authenticates (ADR-43). google is an OIDC provider identity;
+# delegated is a QR-code account vouched for by another user — it controls a
+# player, can never be given the edit permission, and its name reads
+# "<player> по доверенности <granter>". Another provider is one more value.
+AuthType:
+  type: string
+  enum: [google, delegated]

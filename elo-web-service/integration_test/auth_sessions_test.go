@@ -96,11 +96,7 @@ func TestTokenWithoutSessionIsNotRenewed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create JWT: %v", err)
 	}
-	if _, err := db.New(pool).CreateUser(t.Context(), db.CreateUserParams{
-		ID:                  idpkg.ID(userID),
-		GoogleOauthUserID:   "legacy-" + userID,
-		GoogleOauthUserName: "Legacy",
-	}); err != nil {
+	if _, err := db.New(pool).CreateUser(t.Context(), googleUserParams(idpkg.ID(userID), false, "legacy-"+userID, "Legacy")); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 
@@ -191,7 +187,7 @@ func TestLoginSweepDeletesOnlyStaleSessions(t *testing.T) {
 	// than the TTL has no token left that could validate (ADR-42).
 	insert := func(lastSeen time.Time) idpkg.ID {
 		userID := idpkg.ID(newID(t).String())
-		if _, err := queries.CreateUser(ctx, db.CreateUserParams{ID: userID, GoogleOauthUserID: "sweep-" + userID.String(), GoogleOauthUserName: "sweep"}); err != nil {
+		if _, err := queries.CreateUser(ctx, googleUserParams(userID, false, "sweep-"+userID.String(), "sweep")); err != nil {
 			t.Fatalf("create user: %v", err)
 		}
 		sessionID := idpkg.New()

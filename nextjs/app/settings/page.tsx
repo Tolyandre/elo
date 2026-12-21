@@ -8,6 +8,7 @@ import { ModeToggle } from "@/components/mode-toggle"
 import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { PlayerCombobox } from "@/components/player-combobox"
+import { usePlayers } from "@/app/players/PlayersContext"
 import { patchMePromise } from "@/app/api"
 import { LoginLink } from "@/components/login-link"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -16,9 +17,11 @@ import { Button } from "@/components/ui/button"
 import { useUrlQuery, setUrlQuery } from "@/lib/url-state"
 
 export default function SettingsPage() {
-    const { roundToInteger, setRoundToInteger, geologistMode, setGeologistMode, isAuthenticated, playerId, invalidate } = useMe()
+    const { roundToInteger, setRoundToInteger, geologistMode, setGeologistMode, isAuthenticated, authType, playerId, invalidate } = useMe()
+    const { players, playerDisplayName } = usePlayers()
     const params = useUrlQuery();
-    const suggestLinkPlayer = isAuthenticated && params.get("link-player") === "1"
+    const suggestLinkPlayer = isAuthenticated && authType !== "delegated" && params.get("link-player") === "1"
+    const myPlayer = players.find((p) => p.id === playerId)
 
     async function handlePlayerChange(id?: Base58ID) {
         try {
@@ -76,7 +79,21 @@ export default function SettingsPage() {
                     />
                 </div>
 
-                {isAuthenticated ? (
+                {isAuthenticated && authType === "delegated" ? (
+                    // The player of a delegated account is the one its QR code
+                    // was issued for; only whoever issued the code can change it
+                    // (ADR-43).
+                    <div className="flex flex-col gap-2">
+                        <Label>Мой игрок</Label>
+                        <p className="text-sm">
+                            {myPlayer ? playerDisplayName(myPlayer) : "—"}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            Игрок назначен по доверенности. Вход по QR-коду не позволяет менять игрока и записывать партии;
+                            чтобы войти снова после выхода, попросите новый QR-код у того, кто выдал доступ.
+                        </p>
+                    </div>
+                ) : isAuthenticated ? (
                     <div className="flex flex-col gap-2">
                         <Label>Мой игрок</Label>
                         <PlayerCombobox value={playerId} onChange={handlePlayerChange} allowClear />

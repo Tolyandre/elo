@@ -44,6 +44,7 @@ export const PAGES = [
     "/players/collection",
     "/players/year-review",
     "/players/view",
+    "/qr-login",
     "/settings",
     "/styleguide",
     "/tournaments",

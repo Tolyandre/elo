@@ -107,7 +107,8 @@ func domainStatusCode(err error) int {
 		errors.Is(err, elo.ErrArenaIsAutoManaged),
 		errors.Is(err, elo.ErrTenantArenaIsManaged),
 		errors.Is(err, elo.ErrClubAlreadyInTenant),
-		errors.Is(err, elo.ErrPlayerAlreadyLinked),
+		// A delegated account can never hold the edit permission (ADR-43).
+		errors.Is(err, elo.ErrDelegatedUserCannotEdit),
 		errors.Is(err, elo.ErrTournamentNotEditable),
 		errors.Is(err, elo.ErrTournamentNotOpenForRegistration),
 		errors.Is(err, elo.ErrTournamentAlreadyStarted),

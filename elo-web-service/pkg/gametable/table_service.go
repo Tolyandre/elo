@@ -79,12 +79,15 @@ type savedMatchPayload struct {
 	MatchID id.ID `json:"match_id"`
 }
 
-// tableInvitePayload is the transient "table-invite" SSE frame.
+// tableInvitePayload is the transient "table-invite" SSE frame. The host's
+// auth type travels with the name so clients mark it with the right icon
+// (ADR-43).
 type tableInvitePayload struct {
-	TableID  id.ID  `json:"table_id"`
-	GameID   id.ID  `json:"game_id"`
-	Game     string `json:"game"`
-	HostName string `json:"host_name"`
+	TableID      id.ID  `json:"table_id"`
+	GameID       id.ID  `json:"game_id"`
+	Game         string `json:"game"`
+	HostName     string `json:"host_name"`
+	HostAuthType string `json:"host_auth_type"`
 }
 
 // ─── Per-game behavior ────────────────────────────────────────────────────────
@@ -271,10 +274,11 @@ func (s *TableService) broadcastInvites(row db.GameTable, summary TableSummary, 
 	payload, err := json.Marshal(realtime.SSEEvent{
 		Type: "table-invite",
 		Data: tableInvitePayload{
-			TableID:  summary.ID,
-			GameID:   summary.GameID,
-			Game:     elo.Games[row.GameID].Title,
-			HostName: host.GoogleOauthUserName,
+			TableID:      summary.ID,
+			GameID:       summary.GameID,
+			Game:         elo.Games[row.GameID].Title,
+			HostName:     host.DisplayName,
+			HostAuthType: host.AuthType,
 		},
 	})
 	if err != nil {
