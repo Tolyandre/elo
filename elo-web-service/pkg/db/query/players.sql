@@ -39,12 +39,13 @@ RETURNING *;
 -- name: GetPlayerGameStats :many
 -- Per-game stats for the player profile "Частые игры" table: match count plus
 --   gold/silver/bronze counts from ranking players by score within each match.
---   Tenant-independent (ADR-36 phase 4): computed from match_scores over every
---   stored COMPETITIVE match of the player, whatever arena (if any) settled
---   it — coop matches affect no rating and stay out, as before. NOTE: the
---   rank must be computed over ALL players in a match, so the CTE ranks every
---   player in each of the target player's matches and the outer query then
---   filters down to the target player's own rows.
+--   Tenant-scoped (ADR-36): computed from match_scores over the player's
+--   COMPETITIVE matches that are in the tenant's feed (the openness rule at
+--   the match date, like the feed and the year review). Coop matches affect
+--   no rating and stay out, as before. NOTE: the rank must be computed over
+--   ALL players in a match, so the CTE ranks every player in each of the
+--   target player's in-feed matches and the outer query then filters down to
+--   the target player's own rows.
 WITH ranked AS (
   SELECT
     ms.match_id,
@@ -52,7 +53,13 @@ WITH ranked AS (
     RANK() OVER (PARTITION BY ms.match_id ORDER BY ms.score DESC) AS place
   FROM match_scores ms
   JOIN (
-    SELECT DISTINCT match_id FROM match_scores WHERE player_id = $1
+    SELECT DISTINCT ms2.match_id
+    FROM match_scores ms2
+    JOIN matches m2 ON m2.id = ms2.match_id
+    JOIN tenants t2 ON t2.id = sqlc.arg('tenant_id')::uuid
+    WHERE ms2.player_id = $1
+      AND m2.mode <> 'coop'
+      AND tenant_match_in_feed(t2.id, t2.arena_membership_mode, m2.id, m2.date)
   ) pm ON pm.match_id = ms.match_id
 )
 SELECT
@@ -68,8 +75,10 @@ JOIN ranked
   AND ranked.player_id = mine.player_id
 JOIN matches m ON m.id = mine.match_id
 JOIN games g ON g.id = m.game_id
+JOIN tenants t ON t.id = sqlc.arg('tenant_id')::uuid
 WHERE mine.player_id = $1
   AND m.mode <> 'coop'
+  AND tenant_match_in_feed(t.id, t.arena_membership_mode, m.id, m.date)
 GROUP BY g.id, g.name
 ORDER BY matches_count DESC
 LIMIT 10;

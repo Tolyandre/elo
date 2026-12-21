@@ -2898,7 +2898,7 @@ export interface operations {
     GetPlayerStats: {
         parameters: {
             query: {
-                /** @description Scope the stats to a tenant (ADR-36): the rating history and the Elo-per-game tables are read from the tenant's main arena. Required since ADR-36 phase 5 — reads are tenant-scoped, there is no global default. The per-game match counts ("Частые игры") are tenant-independent either way. Naming no existing tenant is a 404. */
+                /** @description Scope the stats to a tenant (ADR-36): the rating history and the Elo-per-game tables are read from the tenant's main arena. Required since ADR-36 phase 5 — reads are tenant-scoped, there is no global default. The per-game match counts ("Частые игры") count the player's competitive matches that are in the tenant's feed. Naming no existing tenant is a 404. */
                 tenant: string;
             };
             header?: never;

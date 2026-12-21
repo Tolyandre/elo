@@ -267,7 +267,8 @@ tenant until the user switches it. The main page renders the tenant's main
 arena and the tenant's community feed (the club filter stays `?club=`). A
 player's page is tenant-scoped: opened with `?tenant=`, its rating, chart
 and Elo-per-game tables come from the tenant's main arena («Частые игры»
-counts every stored match, tenant-independent), and a note names the
+counts the player's matches in the tenant's feed — it was tenant-independent
+until the feed rule was extended to it), and a note names the
 community the rating is from.
 
 **The global-arena concept is retired from the UI (phase 7).** The main
@@ -306,7 +307,7 @@ Staged forward, each phase shippable:
    registration/bet/guarantee members-only gates, `GET /tenants/{id}/feed`.
 4. **Frontend shell**: `?tenant=`, switcher, defaults, the tenant-scoped
    player profile (`GET /players/{id}/stats?tenant=`; «Частые игры» becomes
-   tenant-independent), the club filter on `GET /tenants/{id}/feed`.
+   tenant-independent — later re-scoped to the tenant's feed), the club filter on `GET /tenants/{id}/feed`.
 5. **Admin UI**: tenant settings page (openness, member stints across its
    clubs, composition), main-arena settings editor. Plus the global-arena
    retirement: **corrections removed entirely** (feed loses the correction

@@ -288,8 +288,8 @@ func (s *StrictServer) GetPlayerStats(ctx context.Context, request GetPlayerStat
 
 	// The display arena for the rating history and the Elo-per-game tables:
 	// the ?tenant='s main arena (ADR-36) — required since phase 5, reads are
-	// tenant-scoped. "Частые игры" is tenant-independent and reads no arena at
-	// all.
+	// tenant-scoped. "Частые игры" counts the tenant's feed instead of an
+	// arena.
 	arenaID, err := s.resolveDisplayArena(ctx, request.Params.Tenant)
 	if err != nil {
 		if errors.Is(err, errTenantRequired) {
@@ -316,7 +316,7 @@ func (s *StrictServer) GetPlayerStats(ctx context.Context, request GetPlayerStat
 		}
 	}
 
-	gameStats, err := s.api.PlayerService.GetPlayerGameStats(ctx, playerID)
+	gameStats, err := s.api.PlayerService.GetPlayerGameStats(ctx, playerID, parseIDParam(request.Params.Tenant))
 	if err != nil {
 		return nil, err
 	}

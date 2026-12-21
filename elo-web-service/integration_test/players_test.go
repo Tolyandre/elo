@@ -229,8 +229,8 @@ func getPlayerStats(t *testing.T, router http.Handler, path string) (int, *playe
 
 // TestPlayerStats_TenantScoped pins GET /players/{id}/stats?tenant= (ADR-36):
 // the rating history and the Elo-per-game tables read the tenant's
-// main arena; "Частые игры" is tenant-independent and counts matches that
-// settle into no arena at all; a missing tenant is a 404; since phase 5 the
+// main arena; "Частые игры" counts the matches in the tenant's feed only; a
+// missing tenant is a 404; since phase 5 the
 // parameter is required — reads are tenant-scoped, there is no global default.
 func TestPlayerStats_TenantScoped(t *testing.T) {
 	pool, cleanup := setupTestDB(t)
@@ -270,8 +270,7 @@ func TestPlayerStats_TenantScoped(t *testing.T) {
 	// roster at the source, and a match of its member with a guest can only
 	// exist as a recording under another community (here «Синие люди», whose
 	// mode is all). Such a historical match settles nothing in the
-	// members_only arena, yet «Частые игры» still counts it
-	// (tenant-independent).
+	// members_only arena, and the tenant's feed leaves it out too.
 	closedID, closedClub, closedArena := createTenant(t, router, token, "Закрытое статистическое", "members_only", "open")
 	closedArenaID, err := idpkg.ParseTolerant(closedArena)
 	if err != nil {
@@ -290,8 +289,9 @@ func TestPlayerStats_TenantScoped(t *testing.T) {
 	}
 
 	// The guest's tenant-scoped profile: one main-arena rating point (the
-	// mixed match), the Elo table from the main arena's only game, and BOTH
-	// games in "Частые игры" — the second settled into no arena.
+	// mixed match), the Elo table from the main arena's only game, and only
+	// that game in "Частые игры" — the guest-only match has no member, so
+	// the any_member feed leaves it out (it settled into no arena either).
 	code, guestStats := getPlayerStats(t, router,
 		"/players/"+guest.String()+"/stats?tenant="+tenantID.String())
 	if code != http.StatusOK {
@@ -303,8 +303,30 @@ func TestPlayerStats_TenantScoped(t *testing.T) {
 	if len(guestStats.Data.TopGamesByEloEarned) != 1 || guestStats.Data.TopGamesByEloEarned[0].GameID != short(game) {
 		t.Fatalf("guest elo games = %+v, want only the main-arena game", guestStats.Data.TopGamesByEloEarned)
 	}
-	if len(guestStats.Data.TopGamesByMatches) != 2 {
-		t.Fatalf("guest frequent games = %+v, want both games regardless of settlement", guestStats.Data.TopGamesByMatches)
+	if len(guestStats.Data.TopGamesByMatches) != 1 || guestStats.Data.TopGamesByMatches[0].GameID != short(game) {
+		t.Fatalf("guest frequent games = %+v, want only the in-feed game", guestStats.Data.TopGamesByMatches)
+	}
+	// «Синие люди» is `all`: its feed takes every match, «Частые игры» lists
+	// both games there.
+	code, blueGuestStats := getPlayerStats(t, router,
+		"/players/"+guest.String()+"/stats?tenant="+blueMenTenantUUID)
+	if code != http.StatusOK {
+		t.Fatalf("guest «Синие люди» stats: %d", code)
+	}
+	if len(blueGuestStats.Data.TopGamesByMatches) != 2 {
+		t.Fatalf("guest «Синие люди» frequent games = %+v, want both games", blueGuestStats.Data.TopGamesByMatches)
+	}
+	// The closed member's guest-carrying match was recorded under «Синие
+	// люди»: in the members_only tenant's «Частые игры» it counts for nobody.
+	for _, p := range []idpkg.ID{closedMember, guest} {
+		code, closedStats := getPlayerStats(t, router,
+			"/players/"+p.String()+"/stats?tenant="+closedID.String())
+		if code != http.StatusOK {
+			t.Fatalf("closed tenant stats: %d", code)
+		}
+		if len(closedStats.Data.TopGamesByMatches) != 0 {
+			t.Fatalf("closed tenant frequent games = %+v, want none", closedStats.Data.TopGamesByMatches)
+		}
 	}
 
 	// A missing tenant is a 404; garbage is too (unparsable id); since phase 5
