@@ -420,8 +420,6 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 		Year:                    request.Params.Year,
 		AvailableYears:          review.AvailableYears,
 		TotalMatches:            stats.TotalMatches,
-		Score67Matches:          reviewCount(stats.Score67Matches),
-		Score42Matches:          reviewCount(stats.Score42Matches),
 		ZeroScoreMatches:        reviewCount(stats.ZeroScoreMatches),
 		StPatrickScore20Matches: reviewCount(stats.StPatrickScore20),
 	}
@@ -434,11 +432,14 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 	if g := stats.WorstWinRateGame; g != nil {
 		out.WorstWinrateGame = yearReviewWinRate(g)
 	}
-	if o := stats.MostBeatenOpponent; o != nil {
-		out.MostBeatenOpponent = yearReviewOpponent(o)
+	if r := stats.MaxRating; r != nil {
+		out.MaxRating = r
 	}
-	if o := stats.Nemesis; o != nil {
-		out.Nemesis = yearReviewOpponent(o)
+	if o := stats.MostBeatenOpponent; o != nil {
+		out.MostBeatenOpponent = &YearReviewOpponent{PlayerId: o.PlayerID, Outscored: o.Outscored, Matches: o.Matches}
+	}
+	if n := stats.Nemesis; n != nil {
+		out.Nemesis = &YearReviewNemesis{PlayerId: n.PlayerID, Outscored: n.Outscored, Matches: n.Matches, Percent: n.Percent}
 	}
 	if r := stats.TerraformingMars; r != nil {
 		out.TerraformingMars = &YearReviewRatio{
@@ -454,6 +455,15 @@ func (s *StrictServer) GetPlayerYearReview(ctx context.Context, request GetPlaye
 	if sh := stats.TricksShare; sh != nil {
 		out.TricksShare = yearReviewShare(sh)
 	}
+	if sh := stats.CoopShare; sh != nil {
+		out.CoopShare = yearReviewShare(sh)
+	}
+	if g := stats.Score67Game; g != nil {
+		out.Score67Game = &YearReviewScoreGame{GameId: g.GameID}
+	}
+	if g := stats.Score42Game; g != nil {
+		out.Score42Game = &YearReviewScoreGame{GameId: g.GameID}
+	}
 	return GetPlayerYearReview200JSONResponse{Status: StatusSuccess, Data: out}, nil
 }
 
@@ -467,10 +477,6 @@ func reviewCount(n int) *int {
 
 func yearReviewWinRate(g *elo.ReviewWinRate) *YearReviewWinRate {
 	return &YearReviewWinRate{GameId: g.GameID, Wins: g.Wins, Matches: g.Matches, Percent: g.Percent}
-}
-
-func yearReviewOpponent(o *elo.ReviewOpponent) *YearReviewOpponent {
-	return &YearReviewOpponent{PlayerId: o.PlayerID, Matches: o.Matches}
 }
 
 func yearReviewShare(sh *elo.ReviewShare) *YearReviewShare {

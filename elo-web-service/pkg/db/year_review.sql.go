@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/tolyandre/elo-web-service/pkg/id"
 )
 
@@ -25,6 +26,43 @@ WHERE id
 func (q *Queries) BumpYearReviewVersion(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, bumpYearReviewVersion)
 	return err
+}
+
+const getPlayerMaxTenantArenaRatingInWindow = `-- name: GetPlayerMaxTenantArenaRatingInWindow :one
+SELECT s.rating_after AS rating
+FROM arena_settlements s
+JOIN arenas a ON a.id = s.arena_id AND a.tenant_id = $1::uuid
+WHERE s.player_id = $2::uuid
+  AND s.date >= $3::timestamptz
+  AND s.date < $4::timestamptz
+ORDER BY s.rating_after DESC, s.id
+LIMIT 1
+`
+
+type GetPlayerMaxTenantArenaRatingInWindowParams struct {
+	TenantID id.ID     `json:"tenant_id"`
+	PlayerID id.ID     `json:"player_id"`
+	DateFrom time.Time `json:"date_from"`
+	DateTo   time.Time `json:"date_to"`
+}
+
+// The peak of the «Пик рейтинга» card: the highest display rating the player
+// held in the tenant's main arena inside [date_from, date_to) — the greatest
+// rating_after over their settlement rows of the window, matches and markets
+// alike (markets move the rating too). No rows when the player has no
+// settlement in the window. Every write that rewrites settlement rows bumps
+// the year review cache version (ADR-40), so this reaches the cached payload
+// fresh.
+func (q *Queries) GetPlayerMaxTenantArenaRatingInWindow(ctx context.Context, arg GetPlayerMaxTenantArenaRatingInWindowParams) (float64, error) {
+	row := q.db.QueryRow(ctx, getPlayerMaxTenantArenaRatingInWindow,
+		arg.TenantID,
+		arg.PlayerID,
+		arg.DateFrom,
+		arg.DateTo,
+	)
+	var rating float64
+	err := row.Scan(&rating)
+	return rating, err
 }
 
 const getYearReviewCache = `-- name: GetYearReviewCache :one
@@ -106,6 +144,7 @@ const listTenantYearMatchRows = `-- name: ListTenantYearMatchRows :many
 SELECT m.id AS match_id,
        m.game_id,
        m.mode,
+       m.date,
        ms.player_id,
        ms.score,
        ARRAY(SELECT gt.tag_id FROM game_tag gt WHERE gt.game_id = m.game_id)::uuid[] AS tag_ids
@@ -125,12 +164,13 @@ type ListTenantYearMatchRowsParams struct {
 }
 
 type ListTenantYearMatchRowsRow struct {
-	MatchID  id.ID   `json:"match_id"`
-	GameID   id.ID   `json:"game_id"`
-	Mode     string  `json:"mode"`
-	PlayerID id.ID   `json:"player_id"`
-	Score    float64 `json:"score"`
-	TagIds   []id.ID `json:"tag_ids"`
+	MatchID  id.ID              `json:"match_id"`
+	GameID   id.ID              `json:"game_id"`
+	Mode     string             `json:"mode"`
+	Date     pgtype.Timestamptz `json:"date"`
+	PlayerID id.ID              `json:"player_id"`
+	Score    float64            `json:"score"`
+	TagIds   []id.ID            `json:"tag_ids"`
 }
 
 // Year-in-review (ADR-40): the per-player-per-year statistics input and its
@@ -138,7 +178,8 @@ type ListTenantYearMatchRowsRow struct {
 // One row per participant of every match in the tenant's feed — the openness
 // rule at the match date, coop included (community life, like the feed, not
 // just rated matches) — inside [date_from, date_to). The game's tag ids ride
-// along so the tag-conditioned stats need no second read.
+// along so the tag-conditioned stats need no second read, and the date orders
+// the matches: the latest one decides the cards that name a game.
 func (q *Queries) ListTenantYearMatchRows(ctx context.Context, arg ListTenantYearMatchRowsParams) ([]ListTenantYearMatchRowsRow, error) {
 	rows, err := q.db.Query(ctx, listTenantYearMatchRows, arg.TenantID, arg.DateFrom, arg.DateTo)
 	if err != nil {
@@ -152,6 +193,7 @@ func (q *Queries) ListTenantYearMatchRows(ctx context.Context, arg ListTenantYea
 			&i.MatchID,
 			&i.GameID,
 			&i.Mode,
+			&i.Date,
 			&i.PlayerID,
 			&i.Score,
 			&i.TagIds,

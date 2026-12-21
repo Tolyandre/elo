@@ -3,8 +3,7 @@ package elo
 import (
 	"math"
 	"sort"
-	"strconv"
-	"strings"
+	"time"
 
 	"github.com/tolyandre/elo-web-service/pkg/id"
 )
@@ -14,18 +13,28 @@ import (
 // read in year_review.go. A year is a UTC calendar year; the rows are the
 // matches of one tenant's feed, the openness rule at the match date.
 
-// A win rate is reported only for games played more than this many times in
-// the year: below that a percentage says more about luck than about the
-// player.
+// A rate is reported only for a game or an opponent met more than this many
+// times in the year: below that a percentage says more about luck than about
+// the player.
 const yearReviewMinPlaysForWinRate = 5
+
+// The meme scores of the mathematician cards: a match finished at exactly
+// this many points names its game.
+const (
+	yearReviewScore67 = 67
+	yearReviewScore42 = 42
+)
 
 // reviewMatchRow is one participant of one feed match of the year — the shape
 // of db.ListTenantYearMatchRowsRow with the coop flag resolved, so the
 // computation stays free of the db package.
 type reviewMatchRow struct {
-	MatchID  id.ID
-	GameID   id.ID
-	Coop     bool
+	MatchID id.ID
+	GameID  id.ID
+	Coop    bool
+	// Date is the match date: the latest match at a score decides the card
+	// that names that score's game.
+	Date     time.Time
 	PlayerID id.ID
 	Score    float64
 	TagIDs   []id.ID
@@ -52,13 +61,15 @@ type YearReviewStats struct {
 	MostPlayedGame     *ReviewGameCount `json:"most_played_game,omitempty"`
 	BestWinRateGame    *ReviewWinRate   `json:"best_winrate_game,omitempty"`
 	WorstWinRateGame   *ReviewWinRate   `json:"worst_winrate_game,omitempty"`
+	MaxRating          *float64         `json:"max_rating,omitempty"`
 	MostBeatenOpponent *ReviewOpponent  `json:"most_beaten_opponent,omitempty"`
-	Nemesis            *ReviewOpponent  `json:"nemesis,omitempty"`
+	Nemesis            *ReviewNemesis   `json:"nemesis,omitempty"`
 	TerraformingMars   *ReviewRatio     `json:"terraforming_mars,omitempty"`
 	EuroShare          *ReviewShare     `json:"euro_share,omitempty"`
 	TricksShare        *ReviewShare     `json:"tricks_share,omitempty"`
-	Score67Matches     int              `json:"score_67_matches,omitempty"`
-	Score42Matches     int              `json:"score_42_matches,omitempty"`
+	CoopShare          *ReviewShare     `json:"coop_share,omitempty"`
+	Score67Game        *ReviewScoreGame `json:"score_67_game,omitempty"`
+	Score42Game        *ReviewScoreGame `json:"score_42_game,omitempty"`
 	ZeroScoreMatches   int              `json:"zero_score_matches,omitempty"`
 	StPatrickScore20   int              `json:"st_patrick_score_20_matches,omitempty"`
 }
@@ -78,10 +89,33 @@ type ReviewWinRate struct {
 	Percent float64 `json:"percent"`
 }
 
-// ReviewOpponent names a fellow player and the matches that decided the card.
+// ReviewOpponent names the rival — the player outscored more often than
+// anyone else — with the pair's common competitive matches and how many of
+// them that was.
+//
+// Outscoring an opponent is not a victory in the match: it is the higher of
+// the two scores, whoever else sat at the table and took the win. The two
+// pairwise stats therefore count outscored matches, never wins.
 type ReviewOpponent struct {
-	PlayerID id.ID `json:"player_id"`
-	Matches  int   `json:"matches"`
+	PlayerID  id.ID `json:"player_id"`
+	Outscored int   `json:"outscored"`
+	Matches   int   `json:"matches"`
+}
+
+// ReviewNemesis is, among the opponents met often enough, the one outscored
+// in the smallest share of the pair's common competitive matches: the count,
+// the common matches and the share, in percent.
+type ReviewNemesis struct {
+	PlayerID  id.ID   `json:"player_id"`
+	Outscored int     `json:"outscored"`
+	Matches   int     `json:"matches"`
+	Percent   float64 `json:"percent"`
+}
+
+// ReviewScoreGame names the game of the latest match the player finished at
+// exactly the score of its card.
+type ReviewScoreGame struct {
+	GameID id.ID `json:"game_id"`
 }
 
 // ReviewRatio is the player's matches against the reference player's, in
@@ -102,44 +136,55 @@ type ReviewShare struct {
 	Percent        float64 `json:"percent"`
 }
 
+// reviewParticipant is one player's score in a review match.
+type reviewParticipant struct {
+	player id.ID
+	score  float64
+}
+
+// reviewMatch is one feed match of the year as the computation groups it.
+type reviewMatch struct {
+	id   id.ID
+	game id.ID
+	coop bool
+	date time.Time
+	mars bool
+	euro bool
+	// tricks is the «Взятки и избавление от карт» tag — "tricks" in code, as
+	// in ReviewShare's tricks share.
+	tricks  bool
+	players []reviewParticipant
+}
+
 // computeYearReview reduces one year's feed rows to the review. The input
 // order does not matter: every aggregate is order-independent and every tie
-// breaks on the id.
+// breaks on an id or on the match date.
 //
 //   - The total, the game counts and the score stats are the player's own —
 //     a match without them counts nowhere but the community denominators.
 //   - Those count every match mode, coop included. Coop participants are
 //     stored with a score of 0, so they never reach the score-based stats.
-//   - The tag shares count games, not matches: a game the player sat at any
-//     number of times is one, out of the distinct tagged games anyone in
-//     the feed played.
+//   - The shares (the two tag shares and the coop share) count games, not
+//     matches: a game the player sat at any number of times is one, out of
+//     the distinct such games anyone in the feed played.
 //   - A win is the top score of a competitive match; a shared top score is a
 //     win for everyone on it (the gold medal rule of the profile).
-//   - Opponents are pairwise: "beaten" is a higher score than theirs in the
-//     same match, a tie is neither.
+//   - Opponents are pairwise: "outscored" is a higher score than theirs in
+//     the same match, a tie is neither. That is not a victory in the match —
+//     a third player may have outscored them both — so the pairwise stats
+//     count times outscored, never wins.
+//   - The mathematician cards name the game of the latest match finished at
+//     exactly 67 / 42 points.
 func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReviewStats {
-	type participant struct {
-		player id.ID
-		score  float64
-	}
-	type match struct {
-		game    id.ID
-		coop    bool
-		mars    bool
-		euro    bool
-		tricks  bool
-		players []participant
-	}
-
-	byMatch := make(map[id.ID]*match)
+	byMatch := make(map[id.ID]*reviewMatch)
 	for i := range rows {
 		r := &rows[i]
 		m := byMatch[r.MatchID]
 		if m == nil {
-			m = &match{game: r.GameID, coop: r.Coop}
+			m = &reviewMatch{id: r.MatchID, game: r.GameID, coop: r.Coop, date: r.Date}
 			byMatch[r.MatchID] = m
 		}
-		m.players = append(m.players, participant{player: r.PlayerID, score: r.Score})
+		m.players = append(m.players, reviewParticipant{player: r.PlayerID, score: r.Score})
 		for _, t := range r.TagIDs {
 			switch t {
 			case opts.MarsTagID:
@@ -153,22 +198,24 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 	}
 
 	var (
-		total         int
-		gamePlays     = map[id.ID]int{}
-		plays         = map[id.ID]int{}
-		wins          = map[id.ID]int{}
-		beaten        = map[id.ID]int{}
-		lostTo        = map[id.ID]int{}
+		total     int
+		gamePlays = map[id.ID]int{}
+		plays     = map[id.ID]int{}
+		wins      = map[id.ID]int{}
+		// pairwise is the player's record against everyone they sat with:
+		// the common competitive matches and the ones outscored in them.
+		pairwise      = map[id.ID]*reviewPairwise{}
 		marsPlayer    int
 		marsReference int
-		score67       int
-		score42       int
+		score67       *reviewMatch
+		score42       *reviewMatch
 		zeros         int
 		hunts         int
-		// The tag shares count titles: a game is in its set however many
-		// matches were played at it.
+		// The shares count titles: a game is in its set however many matches
+		// were played at it.
 		euroGames, myEuroGames     = reviewGameSet{}, reviewGameSet{}
 		tricksGames, myTricksGames = reviewGameSet{}, reviewGameSet{}
+		coopGames, myCoopGames     = reviewGameSet{}, reviewGameSet{}
 	)
 	for _, m := range byMatch {
 		var mine float64
@@ -204,6 +251,14 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 				myTricksGames.add(m.game)
 			}
 		}
+		// A coop game is a game played in coop mode, whatever its catalog
+		// says: the mode is the match's.
+		if m.coop {
+			coopGames.add(m.game)
+			if hasPlayer {
+				myCoopGames.add(m.game)
+			}
+		}
 
 		// Everything else is the player's own: a match they did not sit at is
 		// not a game they played.
@@ -226,14 +281,13 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 			wins[m.game]++
 		}
 
-		// The score as text, the way the player reads it: 67, 670, 167, 0.67
-		// and 1674 all carry "67"; 6.7 does not.
-		text := strconv.FormatFloat(mine, 'f', -1, 64)
-		if strings.Contains(text, "67") {
-			score67++
+		// The mathematicians: the latest match at exactly the score names its
+		// game — the later date wins, a same date goes to the smaller match id.
+		if mine == yearReviewScore67 && reviewMatchLater(m, score67) {
+			score67 = m
 		}
-		if strings.Contains(text, "42") {
-			score42++
+		if mine == yearReviewScore42 && reviewMatchLater(m, score42) {
+			score42 = m
 		}
 		if mine == 0 {
 			zeros++
@@ -245,26 +299,31 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 		}
 
 		for _, p := range m.players {
-			switch {
-			case p.player == opts.PlayerID:
-			case mine > p.score:
-				beaten[p.player]++
-			case p.score > mine:
-				lostTo[p.player]++
+			if p.player == opts.PlayerID {
+				continue
+			}
+			record := pairwise[p.player]
+			if record == nil {
+				record = &reviewPairwise{}
+				pairwise[p.player] = record
+			}
+			record.matches++
+			if mine > p.score {
+				record.outscored++
 			}
 		}
 	}
 
-	out := YearReviewStats{TotalMatches: total, Score67Matches: score67, Score42Matches: score42, ZeroScoreMatches: zeros, StPatrickScore20: hunts}
+	out := YearReviewStats{TotalMatches: total, ZeroScoreMatches: zeros, StPatrickScore20: hunts}
 	if game, n, ok := maxReviewCount(gamePlays); ok {
 		out.MostPlayedGame = &ReviewGameCount{GameID: game, Matches: n}
 	}
 	out.BestWinRateGame, out.WorstWinRateGame = reviewWinRates(plays, wins)
-	if player, n, ok := maxReviewCount(beaten); ok {
-		out.MostBeatenOpponent = &ReviewOpponent{PlayerID: player, Matches: n}
+	if r := reviewRival(pairwise); r != nil {
+		out.MostBeatenOpponent = r
 	}
-	if player, n, ok := maxReviewCount(lostTo); ok {
-		out.Nemesis = &ReviewOpponent{PlayerID: player, Matches: n}
+	if n := reviewNemesis(pairwise); n != nil {
+		out.Nemesis = n
 	}
 	if marsPlayer > 0 && marsReference > 0 {
 		out.TerraformingMars = &ReviewRatio{
@@ -276,10 +335,33 @@ func computeYearReview(rows []reviewMatchRow, opts yearReviewOptions) YearReview
 	}
 	out.EuroShare = reviewGameShare(myEuroGames, euroGames)
 	out.TricksShare = reviewGameShare(myTricksGames, tricksGames)
+	out.CoopShare = reviewGameShare(myCoopGames, coopGames)
+	if score67 != nil {
+		out.Score67Game = &ReviewScoreGame{GameID: score67.game}
+	}
+	if score42 != nil {
+		out.Score42Game = &ReviewScoreGame{GameID: score42.game}
+	}
 	return out
 }
 
-// reviewGameSet is the distinct games a tag share counts.
+// reviewMatchLater reports whether m comes after latest: by date, then — a
+// same date — by the smaller id, so the choice never depends on the map's
+// iteration order. No match so far is always the earlier.
+func reviewMatchLater(m, latest *reviewMatch) bool {
+	return latest == nil || m.date.After(latest.date) ||
+		(m.date.Equal(latest.date) && m.id < latest.id)
+}
+
+// reviewPairwise is the player's record against one opponent over their
+// common competitive matches: how many they were, and in how many of them the
+// player's score was the higher of the two.
+type reviewPairwise struct {
+	matches   int
+	outscored int
+}
+
+// reviewGameSet is the distinct games a share counts.
 type reviewGameSet map[id.ID]struct{}
 
 func (s reviewGameSet) add(game id.ID) {
@@ -310,6 +392,60 @@ func maxReviewCount(counts map[id.ID]int) (id.ID, int, bool) {
 		}
 	}
 	return top, count, ok
+}
+
+// reviewRival picks the opponent the player outscored most often; ties go to
+// the smaller id. Nil without a single opponent outscored.
+func reviewRival(pairwise map[id.ID]*reviewPairwise) *ReviewOpponent {
+	var (
+		top   *reviewPairwise
+		rival id.ID
+	)
+	for player, record := range pairwise {
+		if record.outscored == 0 {
+			continue
+		}
+		if top == nil || record.outscored > top.outscored || (record.outscored == top.outscored && player < rival) {
+			top, rival = record, player
+		}
+	}
+	if top == nil {
+		return nil
+	}
+	return &ReviewOpponent{PlayerID: rival, Outscored: top.outscored, Matches: top.matches}
+}
+
+// reviewNemesis picks, among the opponents met more than
+// yearReviewMinPlaysForWinRate times, the one outscored in the lowest share
+// of the pair's common matches. Ties prefer the opponent met more, then the
+// smaller id. Nil when nobody qualifies, and when the player outscored the
+// worst of them in every common match: an opponent always outscored is no
+// nemesis (a 0% share stays — that opponent was never once outscored).
+func reviewNemesis(pairwise map[id.ID]*reviewPairwise) *ReviewNemesis {
+	candidates := make([]ReviewNemesis, 0, len(pairwise))
+	for player, record := range pairwise {
+		if record.matches > yearReviewMinPlaysForWinRate {
+			candidates = append(candidates, ReviewNemesis{PlayerID: player, Outscored: record.outscored, Matches: record.matches, Percent: reviewPercent(record.outscored, record.matches)})
+		}
+	}
+	if len(candidates) == 0 {
+		return nil
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.Outscored*b.Matches != b.Outscored*a.Matches {
+			return a.Outscored*b.Matches < b.Outscored*a.Matches // share, ascending
+		}
+		if a.Matches != b.Matches {
+			return a.Matches > b.Matches
+		}
+		return a.PlayerID < b.PlayerID
+	})
+	worst := candidates[0]
+	if worst.Outscored == worst.Matches {
+		return nil
+	}
+	return &worst
 }
 
 // reviewWinRates picks the best and the worst win rate among the games played

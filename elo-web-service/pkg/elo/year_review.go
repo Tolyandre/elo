@@ -106,6 +106,7 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 			MatchID:  r.MatchID,
 			GameID:   r.GameID,
 			Coop:     r.Mode == MatchModeCoop,
+			Date:     r.Date.Time,
 			PlayerID: r.PlayerID,
 			Score:    r.Score,
 			TagIDs:   r.TagIds,
@@ -122,6 +123,24 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 	if stats.TotalMatches == 0 {
 		// Nothing to cache: an empty year is one cheap read away anyway.
 		return stats, nil
+	}
+
+	// The peak rating is not in the feed rows: it is the high-water mark of
+	// the player's settlement ledger in the tenant's main arena, which
+	// markets move as well as matches.
+	peak, err := s.Queries.GetPlayerMaxTenantArenaRatingInWindow(ctx, db.GetPlayerMaxTenantArenaRatingInWindowParams{
+		TenantID: tenantID,
+		PlayerID: playerID,
+		DateFrom: dateFrom,
+		DateTo:   dateTo,
+	})
+	switch {
+	case err == nil:
+		stats.MaxRating = &peak
+	case db.IsNoRows(err):
+		// No settlement in the year: the card is omitted.
+	default:
+		return YearReviewStats{}, err
 	}
 
 	payload, err := json.Marshal(stats)
@@ -147,7 +166,8 @@ func (s *PlayerService) cachedYearReviewStats(ctx context.Context, tenantID, pla
 // bumpYearReviewVersion invalidates every cached year review (ADR-40). It
 // must run inside the transaction of the write that changes a review's
 // inputs — a match create or edit, a game's tag set, a tenant's openness or
-// club composition — so a stored payload can never outlive the data it was
+// club composition, and every rewrite of the settlement ledger (the peak
+// rating card reads it): a stored payload can never outlive the data it was
 // computed from. The bump is global rather than per tenant or per player: a
 // match recorded under one tenant reaches other tenants' feeds (openness
 // «all», members shared between clubs), and the tag shares, the reference

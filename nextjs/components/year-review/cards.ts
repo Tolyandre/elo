@@ -4,7 +4,8 @@
 // exists exactly when its stat does.
 //
 // The copy is written for «вы» and avoids declining names: a name always sits
-// after a colon or as the subject of its own line, never after a preposition.
+// after a colon or as the subject of its own line, or after «чем» — never
+// after a preposition.
 
 import type { Base58ID } from "@/lib/id";
 import type { YearReview } from "@/app/api/types";
@@ -15,11 +16,13 @@ export type ReviewArt =
     | "game"
     | "trophy"
     | "fallen"
+    | "peak"
     | "rival"
     | "nemesis"
     | "mars"
     | "euro"
     | "tricks"
+    | "team"
     | "m67"
     | "m42"
     | "zero"
@@ -106,6 +109,14 @@ function plural(n: number, one: string, few: string, many: string): string {
 }
 
 const partyNoun = (n: number) => plural(n, "партия", "партии", "партий");
+const pointNoun = (n: number) => plural(n, "очко", "очка", "очков");
+const timeNoun = (n: number) => plural(n, "раз", "раза", "раз");
+// «Общие партии» in the two cases the pairwise captions put them: after «из»
+// and after «в». Outscoring an opponent is not a victory in the match — it
+// is the higher of the two scores, whoever else won — so those captions
+// count times outscored, never wins.
+const genitiveParties = (n: number) => plural(n, "общей партии", "общих партий", "общих партий");
+const prepositionalParties = (n: number) => plural(n, "общей партии", "общих партиях", "общих партиях");
 
 const percent = (n: number) => `${formatReviewNumber(n)}%`;
 
@@ -179,6 +190,20 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             game: gameOf(g.game_id),
         });
     }
+    if (review.max_rating !== undefined) {
+        // Rounded as the profile rounds its rating.
+        const peak = Math.round(review.max_rating);
+        cards.push({
+            id: "peak",
+            art: "peak",
+            kicker: "Пик рейтинга",
+            headline: formatReviewNumber(peak),
+            count: peak,
+            subject: "максимальный рейтинг за год",
+            // The rating is the community's arena rating, so the card says whose.
+            caption: names.tenantName ? `в сообществе «${names.tenantName}»` : undefined,
+        });
+    }
     if (review.most_beaten_opponent) {
         const o = review.most_beaten_opponent;
         cards.push({
@@ -186,7 +211,7 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             art: "rival",
             kicker: "Любимый соперник",
             headline: names.opponentName(o.player_id),
-            caption: `В общих партиях: ${o.matches} ${plural(o.matches, "победа", "победы", "побед")}`,
+            caption: `${o.outscored} ${timeNoun(o.outscored)} из ${o.matches} ${genitiveParties(o.matches)} вы набрали очков больше, чем ${names.opponentName(o.player_id)}`,
         });
     }
     if (review.nemesis) {
@@ -196,7 +221,9 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             art: "nemesis",
             kicker: "Кошмар года",
             headline: names.opponentName(o.player_id),
-            caption: `В общих партиях: ${o.matches} ${plural(o.matches, "поражение", "поражения", "поражений")}`,
+            caption: o.outscored === 0
+                ? `Ни разу вы не набрали очков больше в ${o.matches} ${prepositionalParties(o.matches)}`
+                : `Лишь ${o.outscored} ${timeNoun(o.outscored)} вы набрали очков больше из ${o.matches} ${genitiveParties(o.matches)}`,
         });
     }
     if (review.terraforming_mars) {
@@ -215,9 +242,9 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
                 : `${names.referenceName}: ${r.reference_matches} ${partyNoun(r.reference_matches)} с тегом «Марс». У вас — ${r.player_matches}`,
         });
     }
-    // The tag shares count titles — the games the player sat at, out of
-    // every such title the community played.
-    const share = (id: string, art: ReviewArt, kicker: string, tag: string, what: string) =>
+    // The shares count titles — the games the player sat at, out of every
+    // such title the community played. `lead` says which kind of games.
+    const share = (id: string, art: ReviewArt, kicker: string, what: string, lead: string) =>
         (s: NonNullable<YearReview["euro_share"]>): ReviewCard => ({
             id,
             art,
@@ -226,11 +253,27 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
             count: s.percent,
             countSuffix: "%",
             subject: `${what}, в которые вы сыграли`,
-            caption: `С тегом «${tag}»: ${s.player_games} из ${s.community_games} ${s.community_games === 1 ? "игры" : "игр"} сообщества`,
+            caption: `${lead}: ${s.player_games} из ${s.community_games} ${s.community_games === 1 ? "игры" : "игр"} сообщества`,
         });
-    if (review.euro_share) cards.push(share("euro", "euro", "Европеец", "Евро", "доля разных евро-игр")(review.euro_share));
-    if (review.tricks_share) cards.push(share("tricks", "tricks", "Взяточник", "Взятки и избавление от карт", "доля разных игр со взятками")(review.tricks_share));
+    if (review.euro_share) cards.push(share("euro", "euro", "Европеец", "доля разных евро-игр", "С тегом «Евро»")(review.euro_share));
+    if (review.tricks_share) cards.push(share("tricks", "tricks", "Взяточник", "доля разных игр со взятками", "С тегом «Взятки и избавление от карт»")(review.tricks_share));
+    if (review.coop_share) cards.push(share("coop", "team", "Командный игрок", "доля разных кооперативных игр", "Сыграны в кооперативе")(review.coop_share));
 
+    // A mathematician card names the game of the latest match at exactly its
+    // score — with the game's box art, like the other game cards.
+    const scoreGameCard = (id: string, art: ReviewArt, kicker: string, score: number) => (g: NonNullable<YearReview["score_67_game"]>): ReviewCard => ({
+        id,
+        art,
+        kicker,
+        headline: names.gameName(g.game_id),
+        subject: `ровно ${score} ${pointNoun(score)}`,
+        caption: "вы завершили партию с мемным счётом",
+        game: gameOf(g.game_id),
+    });
+    if (review.score_67_game) cards.push(scoreGameCard("m67", "m67", "Осуждающий математик", 67)(review.score_67_game));
+    if (review.score_42_game) cards.push(scoreGameCard("m42", "m42", "Добрый математик", 42)(review.score_42_game));
+
+    // The count cards: how many matches of the year something happened in.
     const scoreCard = (id: string, art: ReviewArt, kicker: string, caption: string) => (n: number): ReviewCard => ({
         id,
         art,
@@ -240,8 +283,6 @@ export function buildReviewCards(review: YearReview, names: ReviewNames): Review
         subject: partyNoun(n),
         caption,
     });
-    if (review.score_67_matches) cards.push(scoreCard("m67", "m67", "Осуждающий математик", "со счётом, в котором спрятано 67")(review.score_67_matches));
-    if (review.score_42_matches) cards.push(scoreCard("m42", "m42", "Добрый математик", "со счётом, в котором спрятано 42")(review.score_42_matches));
     if (review.zero_score_matches) cards.push(scoreCard("zero", "zero", "Вышел в ноль", "с точным нулём в графе очков")(review.zero_score_matches));
     if (review.st_patrick_score_20_matches) {
         cards.push(scoreCard("hunter", "hunter", "Славный охотник", "в «Охоте на змей» со счётом ровно 20")(review.st_patrick_score_20_matches));

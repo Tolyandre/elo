@@ -2483,27 +2483,33 @@ type YearReview struct {
 	// BestWinrateGame The highest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever won.
 	BestWinrateGame *YearReviewWinRate `json:"best_winrate_game,omitempty"`
 
+	// CoopShare The «Командный игрок» share — the same for cooperative play: the distinct games the player played in a coop match out of the distinct games anyone in the tenant's feed played in a coop match. Omitted when the player played none.
+	CoopShare *YearReviewShare `json:"coop_share,omitempty"`
+
 	// EuroShare The «Европеец» share — the distinct games tagged «Евро» the player played out of the distinct such games the community played. Omitted when the player played none.
 	EuroShare *YearReviewShare `json:"euro_share,omitempty"`
 
-	// MostBeatenOpponent The player the current player took more points from than from anyone else. Omitted without a single pairwise win.
+	// MaxRating The «Пик рейтинга» card — the highest rating the player held in the tenant's main arena during the year: the greatest rating after a match or a market settlement dated in the year. Omitted without a settlement in the year.
+	MaxRating *float64 `json:"max_rating,omitempty"`
+
+	// MostBeatenOpponent The «Любимый соперник» card — the player the current player outscored more often than anyone else: how many times, out of how many common matches. Omitted without a single opponent outscored.
 	MostBeatenOpponent *YearReviewOpponent `json:"most_beaten_opponent,omitempty"`
 
 	// MostPlayedGame Omitted for a year without matches.
 	MostPlayedGame *YearReviewGameCount `json:"most_played_game,omitempty"`
 
-	// Nemesis The player who took more points from the current player than anyone else. Omitted without a single pairwise loss.
-	Nemesis *YearReviewOpponent `json:"nemesis,omitempty"`
+	// Nemesis The «Кошмар года» card — among the opponents met in more than 5 common competitive matches, the one outscored in the smallest share of them. Omitted when nobody qualifies, and when the worst of them was outscored in every common match.
+	Nemesis *YearReviewNemesis `json:"nemesis,omitempty"`
 
 	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
 	PlayerId   Base58ID `json:"player_id"`
 	PlayerName string   `json:"player_name"`
 
-	// Score42Matches Matches where the player's score contains "42". Omitted when zero.
-	Score42Matches *int `json:"score_42_matches,omitempty"`
+	// Score42Game The «Добрый математик» card — the game of the latest match the player finished with a score of exactly 42. Omitted without such a match.
+	Score42Game *YearReviewScoreGame `json:"score_42_game,omitempty"`
 
-	// Score67Matches Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
-	Score67Matches *int `json:"score_67_matches,omitempty"`
+	// Score67Game The «Осуждающий математик» card — the game of the latest match the player finished with a score of exactly 67. Omitted without such a match.
+	Score67Game *YearReviewScoreGame `json:"score_67_game,omitempty"`
 
 	// StPatrickScore20Matches Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero.
 	StPatrickScore20Matches *int `json:"st_patrick_score_20_matches,omitempty"`
@@ -2535,10 +2541,28 @@ type YearReviewGameCount struct {
 	Matches int      `json:"matches"`
 }
 
+// YearReviewNemesis defines model for YearReviewNemesis.
+type YearReviewNemesis struct {
+	// Matches The pair's common competitive matches of the year; a tie counts here and in neither side's outscored.
+	Matches int `json:"matches"`
+
+	// Outscored Common competitive matches of the year where the current player's score was higher than this opponent's.
+	Outscored int `json:"outscored"`
+
+	// Percent outscored / matches in percent, two decimals.
+	Percent float64 `json:"percent"`
+
+	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	PlayerId Base58ID `json:"player_id"`
+}
+
 // YearReviewOpponent defines model for YearReviewOpponent.
 type YearReviewOpponent struct {
-	// Matches Matches that decided the card — pairwise won or lost, ties count for neither.
+	// Matches The pair's common competitive matches of the year; a tie counts here and in neither side's outscored.
 	Matches int `json:"matches"`
+
+	// Outscored Common competitive matches of the year where the current player's score was higher than this opponent's.
+	Outscored int `json:"outscored"`
 
 	// PlayerId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
 	PlayerId Base58ID `json:"player_id"`
@@ -2555,15 +2579,21 @@ type YearReviewRatio struct {
 	ReferencePlayerId Base58ID `json:"reference_player_id"`
 }
 
+// YearReviewScoreGame defines model for YearReviewScoreGame.
+type YearReviewScoreGame struct {
+	// GameId Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
+	GameId Base58ID `json:"game_id"`
+}
+
 // YearReviewShare defines model for YearReviewShare.
 type YearReviewShare struct {
-	// CommunityGames The distinct tagged games anyone in the tenant's feed played, each title once.
+	// CommunityGames The distinct games of the kind anyone in the tenant's feed played, each title once.
 	CommunityGames int `json:"community_games"`
 
 	// Percent player_games / community_games in percent, two decimals.
 	Percent float64 `json:"percent"`
 
-	// PlayerGames The distinct tagged games the player played in the year — a game played any number of times counts once.
+	// PlayerGames The distinct games of the kind the player played in the year — a game played any number of times counts once.
 	PlayerGames int `json:"player_games"`
 }
 

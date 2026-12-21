@@ -288,6 +288,14 @@ type Querier interface {
 	GetPlayerLatestArenaRating(ctx context.Context, arg GetPlayerLatestArenaRatingParams) (GetPlayerLatestArenaRatingRow, error)
 	GetPlayerLatestArenaRatingAtDate(ctx context.Context, arg GetPlayerLatestArenaRatingAtDateParams) (GetPlayerLatestArenaRatingAtDateRow, error)
 	GetPlayerLatestArenaRatingBeforeMatch(ctx context.Context, arg GetPlayerLatestArenaRatingBeforeMatchParams) (GetPlayerLatestArenaRatingBeforeMatchRow, error)
+	// The peak of the «Пик рейтинга» card: the highest display rating the player
+	// held in the tenant's main arena inside [date_from, date_to) — the greatest
+	// rating_after over their settlement rows of the window, matches and markets
+	// alike (markets move the rating too). No rows when the player has no
+	// settlement in the window. Every write that rewrites settlement rows bumps
+	// the year review cache version (ADR-40), so this reaches the cached payload
+	// fresh.
+	GetPlayerMaxTenantArenaRatingInWindow(ctx context.Context, arg GetPlayerMaxTenantArenaRatingInWindowParams) (float64, error)
 	// The player's outstanding exposure: bet costs + maker fees on open/betting-closed
 	// markets plus the risk of their guarantee wagers (ADR-20 reserves guarantor
 	// exposure against the betting limit).
@@ -594,7 +602,8 @@ type Querier interface {
 	// One row per participant of every match in the tenant's feed — the openness
 	// rule at the match date, coop included (community life, like the feed, not
 	// just rated matches) — inside [date_from, date_to). The game's tag ids ride
-	// along so the tag-conditioned stats need no second read.
+	// along so the tag-conditioned stats need no second read, and the date orders
+	// the matches: the latest one decides the cards that name a game.
 	ListTenantYearMatchRows(ctx context.Context, arg ListTenantYearMatchRowsParams) ([]ListTenantYearMatchRowsRow, error)
 	// Tenant queries (ADR-36). A tenant is a separate community entity: name,
 	// openness settings, one main arena (arenas.tenant_id), and one or many

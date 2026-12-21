@@ -5,10 +5,12 @@
 -- One row per participant of every match in the tenant's feed — the openness
 -- rule at the match date, coop included (community life, like the feed, not
 -- just rated matches) — inside [date_from, date_to). The game's tag ids ride
--- along so the tag-conditioned stats need no second read.
+-- along so the tag-conditioned stats need no second read, and the date orders
+-- the matches: the latest one decides the cards that name a game.
 SELECT m.id AS match_id,
        m.game_id,
        m.mode,
+       m.date,
        ms.player_id,
        ms.score,
        ARRAY(SELECT gt.tag_id FROM game_tag gt WHERE gt.game_id = m.game_id)::uuid[] AS tag_ids
@@ -19,6 +21,23 @@ WHERE m.date >= sqlc.arg('date_from')::timestamptz
   AND m.date < sqlc.arg('date_to')::timestamptz
   AND tenant_match_in_feed(t.id, t.arena_membership_mode, m.id, m.date)
 ORDER BY m.date, m.id, ms.player_id;
+
+-- name: GetPlayerMaxTenantArenaRatingInWindow :one
+-- The peak of the «Пик рейтинга» card: the highest display rating the player
+-- held in the tenant's main arena inside [date_from, date_to) — the greatest
+-- rating_after over their settlement rows of the window, matches and markets
+-- alike (markets move the rating too). No rows when the player has no
+-- settlement in the window. Every write that rewrites settlement rows bumps
+-- the year review cache version (ADR-40), so this reaches the cached payload
+-- fresh.
+SELECT s.rating_after AS rating
+FROM arena_settlements s
+JOIN arenas a ON a.id = s.arena_id AND a.tenant_id = sqlc.arg('tenant_id')::uuid
+WHERE s.player_id = sqlc.arg('player_id')::uuid
+  AND s.date >= sqlc.arg('date_from')::timestamptz
+  AND s.date < sqlc.arg('date_to')::timestamptz
+ORDER BY s.rating_after DESC, s.id
+LIMIT 1;
 
 -- name: ListPlayerYearsInTenant :many
 -- The UTC years the player has feed matches in, newest first — the year

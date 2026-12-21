@@ -1433,20 +1433,27 @@ export interface components {
             best_winrate_game?: components["schemas"]["YearReviewWinRate"];
             /** @description The lowest win rate among the games played more than 5 times. Omitted when no game qualifies or none was ever lost; when it would be the same single game as the best, only one of the two is present. */
             worst_winrate_game?: components["schemas"]["YearReviewWinRate"];
-            /** @description The player the current player took more points from than from anyone else. Omitted without a single pairwise win. */
+            /**
+             * Format: double
+             * @description The «Пик рейтинга» card — the highest rating the player held in the tenant's main arena during the year: the greatest rating after a match or a market settlement dated in the year. Omitted without a settlement in the year.
+             */
+            max_rating?: number;
+            /** @description The «Любимый соперник» card — the player the current player outscored more often than anyone else: how many times, out of how many common matches. Omitted without a single opponent outscored. */
             most_beaten_opponent?: components["schemas"]["YearReviewOpponent"];
-            /** @description The player who took more points from the current player than anyone else. Omitted without a single pairwise loss. */
-            nemesis?: components["schemas"]["YearReviewOpponent"];
+            /** @description The «Кошмар года» card — among the opponents met in more than 5 common competitive matches, the one outscored in the smallest share of them. Omitted when nobody qualifies, and when the worst of them was outscored in every common match. */
+            nemesis?: components["schemas"]["YearReviewNemesis"];
             /** @description The «Марс» ratio: the player's matches of games tagged «Марс» against the reference player's, in percent. Omitted when either played none. */
             terraforming_mars?: components["schemas"]["YearReviewRatio"];
             /** @description The «Европеец» share — the distinct games tagged «Евро» the player played out of the distinct such games the community played. Omitted when the player played none. */
             euro_share?: components["schemas"]["YearReviewShare"];
             /** @description The «Взяточник» share — the same for games tagged «Взятки и избавление от карт». Omitted when the player played none. */
             tricks_share?: components["schemas"]["YearReviewShare"];
-            /** @description Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero. */
-            score_67_matches?: number;
-            /** @description Matches where the player's score contains "42". Omitted when zero. */
-            score_42_matches?: number;
+            /** @description The «Командный игрок» share — the same for cooperative play: the distinct games the player played in a coop match out of the distinct games anyone in the tenant's feed played in a coop match. Omitted when the player played none. */
+            coop_share?: components["schemas"]["YearReviewShare"];
+            /** @description The «Осуждающий математик» card — the game of the latest match the player finished with a score of exactly 67. Omitted without such a match. */
+            score_67_game?: components["schemas"]["YearReviewScoreGame"];
+            /** @description The «Добрый математик» card — the game of the latest match the player finished with a score of exactly 42. Omitted without such a match. */
+            score_42_game?: components["schemas"]["YearReviewScoreGame"];
             /** @description Competitive matches the player finished with a score of exactly 0. Omitted when zero. */
             zero_score_matches?: number;
             /** @description Matches of «Охота на змей» (St. Patrick) the player finished with a score of exactly 20 — the «Славный охотник» card. Omitted when zero. */
@@ -1470,8 +1477,25 @@ export interface components {
         };
         YearReviewOpponent: {
             player_id: components["schemas"]["Base58ID"];
-            /** @description Matches that decided the card — pairwise won or lost, ties count for neither. */
+            /** @description Common competitive matches of the year where the current player's score was higher than this opponent's. */
+            outscored: number;
+            /** @description The pair's common competitive matches of the year; a tie counts here and in neither side's outscored. */
             matches: number;
+        };
+        YearReviewNemesis: {
+            player_id: components["schemas"]["Base58ID"];
+            /** @description Common competitive matches of the year where the current player's score was higher than this opponent's. */
+            outscored: number;
+            /** @description The pair's common competitive matches of the year; a tie counts here and in neither side's outscored. */
+            matches: number;
+            /**
+             * Format: double
+             * @description outscored / matches in percent, two decimals.
+             */
+            percent: number;
+        };
+        YearReviewScoreGame: {
+            game_id: components["schemas"]["Base58ID"];
         };
         YearReviewRatio: {
             player_matches: number;
@@ -1484,9 +1508,9 @@ export interface components {
             percent: number;
         };
         YearReviewShare: {
-            /** @description The distinct tagged games the player played in the year — a game played any number of times counts once. */
+            /** @description The distinct games of the kind the player played in the year — a game played any number of times counts once. */
             player_games: number;
-            /** @description The distinct tagged games anyone in the tenant's feed played, each title once. */
+            /** @description The distinct games of the kind anyone in the tenant's feed played, each title once. */
             community_games: number;
             /**
              * Format: double

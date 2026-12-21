@@ -51,6 +51,10 @@ components:
       $ref: './players.yaml#/YearReviewWinRate'
     YearReviewOpponent:
       $ref: './players.yaml#/YearReviewOpponent'
+    YearReviewNemesis:
+      $ref: './players.yaml#/YearReviewNemesis'
+    YearReviewScoreGame:
+      $ref: './players.yaml#/YearReviewScoreGame'
     YearReviewRatio:
       $ref: './players.yaml#/YearReviewRatio'
     YearReviewShare:

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tolyandre/elo-web-service/pkg/id"
 )
@@ -17,6 +18,7 @@ var (
 	testMisha      = id.ID("misha")
 	testAlice      = id.ID("alice")
 	testBob        = id.ID("bob")
+	testCara       = id.ID("cara")
 	testGameA      = id.ID("game-a")
 	testGameB      = id.ID("game-b")
 	testGameEuro   = id.ID("game-euro")
@@ -41,18 +43,21 @@ func testReviewOptions() yearReviewOptions {
 	}
 }
 
-// fixtureMatch declares one match: the game, its tags, and the participants
-// as player→score (coop matches take zero scores, as the service stores them).
+// fixtureMatch declares one match: the game, its tags, the participants as
+// player→score (coop matches take zero scores, as the service stores them)
+// and the date the feed orders by.
 type fixtureMatch struct {
 	game   id.ID
 	tags   []id.ID
 	coop   bool
+	date   time.Time
 	scores map[id.ID]float64
 }
 
 // reviewRows flattens the matches into participant rows in no particular
 // order — the map iteration is random on purpose: the computation must not
-// depend on the input order.
+// depend on the input order. Match ids follow the declaration order (Aa, Ab,
+// …), so a test can say which of two matches has the smaller id.
 func reviewRows(matches ...fixtureMatch) []reviewMatchRow {
 	var rows []reviewMatchRow
 	for i, m := range matches {
@@ -62,6 +67,7 @@ func reviewRows(matches ...fixtureMatch) []reviewMatchRow {
 				MatchID:  matchID,
 				GameID:   m.game,
 				Coop:     m.coop,
+				Date:     m.date,
 				PlayerID: player,
 				Score:    score,
 				TagIDs:   m.tags,
@@ -73,6 +79,15 @@ func reviewRows(matches ...fixtureMatch) []reviewMatchRow {
 
 func winRate(game id.ID, wins, matches int, percent float64) *ReviewWinRate {
 	return &ReviewWinRate{GameID: game, Wins: wins, Matches: matches, Percent: percent}
+}
+
+// pairwise builds the pairwise records reviewRival and reviewNemesis read.
+func pairwise(records map[id.ID][2]int) map[id.ID]*reviewPairwise {
+	out := make(map[id.ID]*reviewPairwise, len(records))
+	for player, r := range records {
+		out[player] = &reviewPairwise{outscored: r[0], matches: r[1]}
+	}
+	return out
 }
 
 // reviewJSON renders a review for a failure message: the pointers of %+v
@@ -100,13 +115,15 @@ func TestComputeYearReview_Stats(t *testing.T) {
 	//     total 16;
 	//   - game A: 5 wins of 7; game B: 3 of 6 (the 4:4 with Миша is a shared
 	//     top, hence a win) → best A 71.43%, worst B 50%;
-	//   - pairwise: bob beaten 6 times (five in game A, once in the euro
-	//     match), alice 5; lost to alice 3 and to Миша 3 — alice takes the
-	//     card on the smaller id;
+	//   - pairwise: bob outscored 6 times of 8 (five in game A, once in the
+	//     euro match) — the rival; alice 5 of 9; Миша 2 of 6, the lowest share
+	//     among the three who all qualify at more than five → the nemesis;
 	//   - euro: two titles, one match of the second, which is not mine → 1
 	//     of 2; the tricks tag rides that match alone → hidden;
+	//   - the coop match is a euro title of mine → the coop share is 1 of 1;
 	//   - «Марс»: one match with me and Миша, one with Миша only → 1 to 2;
-	//   - one zero score; the coop zeros never count.
+	//   - one zero score; the coop zeros never count;
+	//   - no exact 67 or 42 → both mathematician cards hidden.
 	rows := reviewRows(
 		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 10, testAlice: 5, testBob: 5}},                               // win; +alice +bob
 		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 10, testAlice: 10, testBob: 3}},                              // win (shared top); alice tied, +bob
@@ -135,10 +152,11 @@ func TestComputeYearReview_Stats(t *testing.T) {
 		MostPlayedGame:     &ReviewGameCount{GameID: testGameA, Matches: 7},
 		BestWinRateGame:    winRate(testGameA, 5, 7, 71.43),
 		WorstWinRateGame:   winRate(testGameB, 3, 6, 50),
-		MostBeatenOpponent: &ReviewOpponent{PlayerID: testBob, Matches: 6},
-		Nemesis:            &ReviewOpponent{PlayerID: testAlice, Matches: 3}, // tied with Миша at 3: the smaller id
+		MostBeatenOpponent: &ReviewOpponent{PlayerID: testBob, Outscored: 6, Matches: 8},
+		Nemesis:            &ReviewNemesis{PlayerID: testMisha, Outscored: 2, Matches: 6, Percent: 33.33},
 		TerraformingMars:   &ReviewRatio{PlayerMatches: 1, ReferencePlayerID: testMisha, ReferenceMatches: 2, Percent: 50},
 		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50},
+		CoopShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
 		ZeroScoreMatches:   1,
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -238,36 +256,203 @@ func TestComputeYearReview_MostPlayedTieBreaksOnGameID(t *testing.T) {
 	}
 }
 
-func TestComputeYearReview_MemeNumbers(t *testing.T) {
+func TestComputeYearReview_MemeScoresNameTheLatestGame(t *testing.T) {
+	june := func(day int) time.Time { return time.Date(2024, time.June, day, 10, 0, 0, 0, time.UTC) }
+	// One match of mine against Алиса, at a score and a date.
+	at := func(game id.ID, score float64, day int) fixtureMatch {
+		return fixtureMatch{game: game, date: june(day), scores: map[id.ID]float64{testMe: score, testAlice: 1}}
+	}
+
+	t.Run("the latest match at exactly the score", func(t *testing.T) {
+		got := computeYearReview(reviewRows(
+			// Declared out of date order on purpose: the date decides, not the
+			// order the rows arrive in.
+			at(testGameA, 67, 20),
+			at(testGameB, 67, 10),
+			at(testGameB, 42, 15),
+			at(testGameA, 42, 5),
+			at(testGameB, 68, 30), // a neighbour, a day later: not it
+			at(testGameMars, 41, 30),
+		), testReviewOptions())
+		if want := (&ReviewScoreGame{GameID: testGameA}); !reflect.DeepEqual(got.Score67Game, want) {
+			t.Errorf("Score67Game = %+v, want %+v", got.Score67Game, want)
+		}
+		if want := (&ReviewScoreGame{GameID: testGameB}); !reflect.DeepEqual(got.Score42Game, want) {
+			t.Errorf("Score42Game = %+v, want %+v", got.Score42Game, want)
+		}
+	})
+
+	t.Run("exactly the score, as a number", func(t *testing.T) {
+		// 670, 167, 0.67 and 1674 carry the digits but are not the score.
+		for _, score := range []float64{670, 167, 0.67, 1674, -67, 6.7, 67.5, 7, 0} {
+			if got := computeYearReview(reviewRows(at(testGameA, score, 1)), testReviewOptions()); got.Score67Game != nil {
+				t.Errorf("score %v: Score67Game = %+v, want hidden", score, got.Score67Game)
+			}
+		}
+		for _, score := range []float64{4200, 142, 0.42, 4267, 4.2, 42.5, 4, 0} {
+			if got := computeYearReview(reviewRows(at(testGameA, score, 1)), testReviewOptions()); got.Score42Game != nil {
+				t.Errorf("score %v: Score42Game = %+v, want hidden", score, got.Score42Game)
+			}
+		}
+	})
+
+	t.Run("a same date goes to the smaller match id", func(t *testing.T) {
+		// Game B's match is declared first, so it has the smaller match id —
+		// although game A's own id is the smaller one.
+		got := computeYearReview(reviewRows(
+			at(testGameB, 67, 10),
+			at(testGameA, 67, 10),
+		), testReviewOptions())
+		if want := (&ReviewScoreGame{GameID: testGameB}); !reflect.DeepEqual(got.Score67Game, want) {
+			t.Fatalf("Score67Game = %+v, want %+v: the match id breaks the tie, not the game id", got.Score67Game, want)
+		}
+	})
+
+	t.Run("somebody else's score and a coop match do not count", func(t *testing.T) {
+		got := computeYearReview(reviewRows(
+			fixtureMatch{game: testGameA, date: june(1), scores: map[id.ID]float64{testMe: 1, testAlice: 67}},
+			fixtureMatch{game: testGameB, date: june(2), scores: map[id.ID]float64{testAlice: 42}},
+			fixtureMatch{game: testGameMars, date: june(3), coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0}},
+		), testReviewOptions())
+		if got.Score67Game != nil || got.Score42Game != nil {
+			t.Fatalf("mathematician cards = %+v / %+v, want both hidden", got.Score67Game, got.Score42Game)
+		}
+	})
+}
+
+func TestReviewRival(t *testing.T) {
 	tests := []struct {
-		score float64
-		has67 bool
-		has42 bool
+		name    string
+		records map[id.ID][2]int // outscored, common matches
+		want    *ReviewOpponent
 	}{
-		{67, true, false},
-		{670, true, false},
-		{167, true, false},
-		{0.67, true, false},
-		{1674, true, false},
-		{-67, true, false},
-		{6.7, false, false},
-		{7, false, false},
-		{42, false, true},
-		{4200, false, true},
-		{142, false, true},
-		{0.42, false, true},
-		{4.2, false, false},
-		{4267, true, true},
-		{0, false, false},
+		{
+			name:    "the opponent outscored most often, whoever was met more",
+			records: map[id.ID][2]int{testAlice: {5, 20}, testBob: {6, 6}},
+			want:    &ReviewOpponent{PlayerID: testBob, Outscored: 6, Matches: 6},
+		},
+		{
+			name:    "a tie goes to the smaller id",
+			records: map[id.ID][2]int{testAlice: {6, 9}, testBob: {6, 8}, testMisha: {3, 30}},
+			want:    &ReviewOpponent{PlayerID: testAlice, Outscored: 6, Matches: 9},
+		},
+		{
+			name:    "nobody outscored is no card, however often they met",
+			records: map[id.ID][2]int{testAlice: {0, 10}},
+		},
+		{
+			name: "outscored once is enough",
+			records: map[id.ID][2]int{
+				testAlice: {0, 10}, testBob: {1, 1},
+			},
+			want: &ReviewOpponent{PlayerID: testBob, Outscored: 1, Matches: 1},
+		},
 	}
 	for _, tt := range tests {
-		got := computeYearReview(reviewRows(fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: tt.score, testAlice: 1}}), testReviewOptions())
-		if (got.Score67Matches == 1) != tt.has67 {
-			t.Errorf("score %v: Score67Matches = %d, want present=%v", tt.score, got.Score67Matches, tt.has67)
-		}
-		if (got.Score42Matches == 1) != tt.has42 {
-			t.Errorf("score %v: Score42Matches = %d, want present=%v", tt.score, got.Score42Matches, tt.has42)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reviewRival(pairwise(tt.records)); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("rival = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestReviewNemesis(t *testing.T) {
+	tests := []struct {
+		name    string
+		records map[id.ID][2]int // outscored, common matches
+		want    *ReviewNemesis
+	}{
+		{
+			name:    "nobody qualifies at five common matches",
+			records: map[id.ID][2]int{testAlice: {0, 5}},
+		},
+		{
+			name:    "six common matches qualify, the opponent never once outscored",
+			records: map[id.ID][2]int{testAlice: {0, 6}},
+			want:    &ReviewNemesis{PlayerID: testAlice, Outscored: 0, Matches: 6, Percent: 0},
+		},
+		{
+			name: "the lowest share among those who qualify",
+			records: map[id.ID][2]int{
+				testAlice: {1, 6},
+				testBob:   {2, 8},
+				testMisha: {5, 6},
+				// A lower share over too few matches: luck, not a nemesis.
+				testCara: {0, 5},
+			},
+			want: &ReviewNemesis{PlayerID: testAlice, Outscored: 1, Matches: 6, Percent: 16.67},
+		},
+		{
+			name: "an opponent outscored in every common match is no nemesis",
+			records: map[id.ID][2]int{
+				testAlice: {6, 6},
+				testBob:   {4, 6},
+			},
+			want: &ReviewNemesis{PlayerID: testBob, Outscored: 4, Matches: 6, Percent: 66.67},
+		},
+		{
+			name: "only opponents outscored in every common match is no card",
+			records: map[id.ID][2]int{
+				testAlice: {6, 6},
+				testBob:   {8, 8},
+			},
+		},
+		{
+			name: "equal shares prefer the opponent met more",
+			records: map[id.ID][2]int{
+				testAlice: {1, 6},
+				testBob:   {2, 12},
+			},
+			want: &ReviewNemesis{PlayerID: testBob, Outscored: 2, Matches: 12, Percent: 16.67},
+		},
+		{
+			name: "equal shares and matches go to the smaller id",
+			records: map[id.ID][2]int{
+				testBob:   {1, 6},
+				testAlice: {1, 6},
+			},
+			want: &ReviewNemesis{PlayerID: testAlice, Outscored: 1, Matches: 6, Percent: 16.67},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := reviewNemesis(pairwise(tt.records)); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("nemesis = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The pairwise records come off the matches: a common competitive match
+// counts whatever the score, a tie counts for neither side, and a coop match
+// is not a meeting at all.
+func TestComputeYearReview_PairwiseRecords(t *testing.T) {
+	versus := func(opponent id.ID, mine, theirs float64) fixtureMatch {
+		return fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: mine, opponent: theirs}}
+	}
+	together := fixtureMatch{game: testGameB, coop: true, scores: map[id.ID]float64{testMe: 0, testAlice: 0}}
+	// Five competitive meetings with Алиса — four with the higher score, one
+	// with the lower — and a coop one on top.
+	five := []fixtureMatch{
+		versus(testAlice, 5, 1), versus(testAlice, 5, 1), versus(testAlice, 5, 1), versus(testAlice, 5, 1),
+		versus(testAlice, 1, 5),
+	}
+
+	// The coop match is not a sixth meeting: nobody qualifies.
+	got := computeYearReview(reviewRows(append(five, together)...), testReviewOptions())
+	if got.Nemesis != nil {
+		t.Errorf("nemesis = %+v, want hidden: a coop match does not count as a meeting", got.Nemesis)
+	}
+	if want := (&ReviewOpponent{PlayerID: testAlice, Outscored: 4, Matches: 5}); !reflect.DeepEqual(got.MostBeatenOpponent, want) {
+		t.Errorf("rival = %+v, want %+v", got.MostBeatenOpponent, want)
+	}
+
+	// A sixth competitive meeting, tied, qualifies the pair: the tie is a
+	// common match and counts for neither side.
+	got = computeYearReview(reviewRows(append(five, versus(testAlice, 3, 3), together)...), testReviewOptions())
+	if want := (&ReviewNemesis{PlayerID: testAlice, Outscored: 4, Matches: 6, Percent: 66.67}); !reflect.DeepEqual(got.Nemesis, want) {
+		t.Errorf("nemesis = %+v, want %+v: six common matches, a tie among them", got.Nemesis, want)
 	}
 }
 
@@ -318,13 +503,49 @@ func TestComputeYearReview_ReferencePlayerRatio(t *testing.T) {
 }
 
 func TestComputeYearReview_OpponentsNeedAWinOrALoss(t *testing.T) {
-	// Two tied matches: neither card has anything to say.
+	// Two tied meetings: the rival has nobody outscored, and two common
+	// matches are too few to make anyone a nemesis.
 	got := computeYearReview(reviewRows(
 		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 5, testAlice: 5}},
 		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 5, testAlice: 5}},
 	), testReviewOptions())
 	if got.MostBeatenOpponent != nil || got.Nemesis != nil {
 		t.Fatalf("opponent cards = %+v / %+v, want both hidden", got.MostBeatenOpponent, got.Nemesis)
+	}
+}
+
+func TestComputeYearReview_CoopShareCountsDistinctGames(t *testing.T) {
+	coop := func(game id.ID, scores map[id.ID]float64) fixtureMatch {
+		return fixtureMatch{game: game, coop: true, scores: scores}
+	}
+	rows := reviewRows(
+		// Two coop matches of one title, mine one of them: one title. A
+		// competitive match of the same title changes nothing — a game is a
+		// coop game when it was played in coop mode.
+		coop(testGameA, map[id.ID]float64{testMe: 0, testAlice: 0}),
+		coop(testGameA, map[id.ID]float64{testAlice: 0, testBob: 0}),
+		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
+		// A second title of mine, played twice.
+		coop(testGameEuro, map[id.ID]float64{testMe: 0, testAlice: 0}),
+		coop(testGameEuro, map[id.ID]float64{testMe: 0, testBob: 0}),
+		// A third title the others played without me: the denominator only.
+		coop(testGameMars, map[id.ID]float64{testAlice: 0, testBob: 0}),
+		// A competitive euro title is no coop title.
+		fixtureMatch{game: testGameEuro2, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
+	)
+	got := computeYearReview(rows, testReviewOptions())
+	if want := (&ReviewShare{PlayerGames: 2, CommunityGames: 3, Percent: 66.67}); !reflect.DeepEqual(got.CoopShare, want) {
+		t.Errorf("CoopShare = %+v, want %+v", got.CoopShare, want)
+	}
+
+	// A year of competitive matches only: hidden, however much the others
+	// cooperated.
+	got = computeYearReview(reviewRows(
+		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
+		coop(testGameEuro, map[id.ID]float64{testAlice: 0, testBob: 0}),
+	), testReviewOptions())
+	if got.CoopShare != nil {
+		t.Errorf("CoopShare = %+v, want hidden", got.CoopShare)
 	}
 }
 
@@ -388,18 +609,21 @@ func TestComputeYearReview_StPatrickScore20(t *testing.T) {
 func TestYearReviewStatsJSONRoundTrip(t *testing.T) {
 	game := mustParseID("test: game id", "00000000-0000-0000-0000-000000000101")
 	player := mustParseID("test: player id", "00000000-0000-0000-0000-000000000201")
+	peak := 1234.5
 	full := YearReviewStats{
 		TotalMatches:       24,
 		MostPlayedGame:     &ReviewGameCount{GameID: game, Matches: 8},
 		BestWinRateGame:    &ReviewWinRate{GameID: game, Wins: 6, Matches: 8, Percent: 75},
 		WorstWinRateGame:   &ReviewWinRate{GameID: game, Wins: 1, Matches: 6, Percent: 16.67},
-		MostBeatenOpponent: &ReviewOpponent{PlayerID: player, Matches: 6},
-		Nemesis:            &ReviewOpponent{PlayerID: player, Matches: 5},
+		MaxRating:          &peak,
+		MostBeatenOpponent: &ReviewOpponent{PlayerID: player, Outscored: 6, Matches: 9},
+		Nemesis:            &ReviewNemesis{PlayerID: player, Outscored: 1, Matches: 8, Percent: 12.5},
 		TerraformingMars:   &ReviewRatio{PlayerMatches: 3, ReferencePlayerID: player, ReferenceMatches: 4, Percent: 75},
 		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 2, Percent: 50},
 		TricksShare:        &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
-		Score67Matches:     1,
-		Score42Matches:     1,
+		CoopShare:          &ReviewShare{PlayerGames: 2, CommunityGames: 3, Percent: 66.67},
+		Score67Game:        &ReviewScoreGame{GameID: game},
+		Score42Game:        &ReviewScoreGame{GameID: game},
 		ZeroScoreMatches:   1,
 		StPatrickScore20:   1,
 	}
@@ -407,9 +631,20 @@ func TestYearReviewStatsJSONRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	for _, name := range []string{"euro_share", "tricks_share", "st_patrick_score_20_matches"} {
+	for _, name := range []string{"max_rating", "coop_share", "score_67_game", "score_42_game", "st_patrick_score_20_matches"} {
 		if !strings.Contains(string(raw), `"`+name+`"`) {
 			t.Errorf("the wire JSON has no %q:\n%s", name, raw)
+		}
+	}
+	// The pairwise records count outscored matches, never wins — that name
+	// stays with a game's real wins.
+	for _, fragment := range []string{
+		`"outscored":6,"matches":9}`,               // the rival
+		`"outscored":1,"matches":8,"percent":12.5`, // the nemesis
+		`"wins":6`, // a game's win rate
+	} {
+		if !strings.Contains(string(raw), fragment) {
+			t.Errorf("the wire JSON has no %s:\n%s", fragment, raw)
 		}
 	}
 	var back YearReviewStats
@@ -429,6 +664,7 @@ func TestComputeYearReview_CoopOnlyYearCountsTotalsAndTags(t *testing.T) {
 		TotalMatches:   1,
 		MostPlayedGame: &ReviewGameCount{GameID: testGameEuro, Matches: 1},
 		EuroShare:      &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
+		CoopShare:      &ReviewShare{PlayerGames: 1, CommunityGames: 1, Percent: 100},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("review =\n%s\nwant\n%s", reviewJSON(t, got), reviewJSON(t, want))
@@ -446,7 +682,7 @@ func TestComputeYearReview_MatchesWithoutThePlayerAreNotTheirs(t *testing.T) {
 	want := YearReviewStats{
 		TotalMatches:       1,
 		MostPlayedGame:     &ReviewGameCount{GameID: testGameEuro, Matches: 1},
-		MostBeatenOpponent: &ReviewOpponent{PlayerID: testAlice, Matches: 1},
+		MostBeatenOpponent: &ReviewOpponent{PlayerID: testAlice, Outscored: 1, Matches: 1},
 		EuroShare:          &ReviewShare{PlayerGames: 1, CommunityGames: 3, Percent: 33.33},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -455,12 +691,18 @@ func TestComputeYearReview_MatchesWithoutThePlayerAreNotTheirs(t *testing.T) {
 }
 
 func TestComputeYearReview_InputOrderIrrelevant(t *testing.T) {
+	june := func(day int) time.Time { return time.Date(2024, time.June, day, 10, 0, 0, 0, time.UTC) }
 	rows := reviewRows(
-		fixtureMatch{game: testGameA, scores: map[id.ID]float64{testMe: 1, testAlice: 2}},
-		fixtureMatch{game: testGameB, scores: map[id.ID]float64{testMe: 3, testAlice: 2}},
-		fixtureMatch{game: testGameMars, tags: []id.ID{testTagMars}, scores: map[id.ID]float64{testMe: 3, testMisha: 2}},
+		fixtureMatch{game: testGameA, date: june(2), scores: map[id.ID]float64{testMe: 67, testAlice: 2}},
+		fixtureMatch{game: testGameB, date: june(3), scores: map[id.ID]float64{testMe: 67, testAlice: 2}},
+		fixtureMatch{game: testGameMars, tags: []id.ID{testTagMars}, date: june(1), scores: map[id.ID]float64{testMe: 3, testMisha: 2}},
 	)
+	// The latest 67 names game B; which match is the latest must not depend
+	// on the rows' order.
 	first := computeYearReview(rows, testReviewOptions())
+	if want := (&ReviewScoreGame{GameID: testGameB}); !reflect.DeepEqual(first.Score67Game, want) {
+		t.Fatalf("Score67Game = %+v, want %+v", first.Score67Game, want)
+	}
 	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
 		rows[i], rows[j] = rows[j], rows[i]
 	}

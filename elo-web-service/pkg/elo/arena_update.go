@@ -131,6 +131,13 @@ func (s *ArenaService) replayArenaMatchesWithinTx(ctx context.Context, q *db.Que
 	if err := q.InsertArenaStats(ctx, arenaID); err != nil {
 		return nil, fmt.Errorf("insert stats: %w", err)
 	}
+	// The replay rewrote the arena's settlement rows, which the year review's
+	// peak rating card reads (ADR-40): the cached reviews go with them. A
+	// match write drains through here inside a transaction that bumps anyway;
+	// the background drain does not, and this is what keeps its ratings fresh.
+	if err := bumpYearReviewVersion(ctx, q); err != nil {
+		return nil, err
+	}
 
 	return lockedArena.StaleAt, nil
 }

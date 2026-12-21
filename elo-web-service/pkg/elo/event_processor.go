@@ -145,6 +145,13 @@ func (p *EventProcessor) RecalculateFrom(
 		return fmt.Errorf("resolve tournament winner markets: %w", err)
 	}
 
+	// The sweep rewrote settlement rows — an input of the year review's peak
+	// rating card (ADR-40) — so the cached reviews go with them. A match
+	// write's sweep sits in a transaction that bumps anyway; the main-arena
+	// drain and the /debug recalculation do not.
+	if err := bumpYearReviewVersion(ctx, q); err != nil {
+		return err
+	}
 	return validateUserEventsAgainstNewResolutions(ctx, q, oldResolutions)
 }
 

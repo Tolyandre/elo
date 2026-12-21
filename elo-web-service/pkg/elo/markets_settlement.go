@@ -278,8 +278,10 @@ func (s *MarketService) SettleMarket(ctx context.Context, q *db.Queries, marketI
 	}); err != nil {
 		return fmt.Errorf("resolve market %s: %w", marketID, err)
 	}
-
-	return nil
+	// The rows above moved ratings, which the year review's peak rating card
+	// reads (ADR-40). The bump comes last, so the counter row is not held
+	// while the market's rows are written.
+	return bumpYearReviewVersion(ctx, q)
 }
 
 // marketSettlementBalances is the pre-event state a player's role rows
@@ -402,7 +404,9 @@ func (s *MarketService) deleteMarketSettlements(ctx context.Context, q *db.Queri
 	}); err != nil {
 		return fmt.Errorf("delete settlements of market %s: %w", marketID, err)
 	}
-	return nil
+	// Removing the rows changes the rating ledger the year review's peak
+	// rating card reads (ADR-40).
+	return bumpYearReviewVersion(ctx, q)
 }
 
 // LockMarketBetting stops accepting new bets on an open market (user event).

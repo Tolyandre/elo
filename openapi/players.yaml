@@ -740,15 +740,45 @@ YearReviewWinRate:
       description: wins / matches in percent, two decimals.
   required: [game_id, wins, matches, percent]
 
+# The two pairwise records, the rival's and the nemesis's. Outscoring an
+# opponent is not a victory in the match: it is the higher of the two scores,
+# whoever else sat at the table and won.
 YearReviewOpponent:
   type: object
   properties:
     player_id:
       $ref: './common.yaml#/Base58ID'
+    outscored:
+      type: integer
+      description: Common competitive matches of the year where the current player's score was higher than this opponent's.
     matches:
       type: integer
-      description: Matches that decided the card — pairwise won or lost, ties count for neither.
-  required: [player_id, matches]
+      description: The pair's common competitive matches of the year; a tie counts here and in neither side's outscored.
+  required: [player_id, outscored, matches]
+
+YearReviewNemesis:
+  type: object
+  properties:
+    player_id:
+      $ref: './common.yaml#/Base58ID'
+    outscored:
+      type: integer
+      description: Common competitive matches of the year where the current player's score was higher than this opponent's.
+    matches:
+      type: integer
+      description: The pair's common competitive matches of the year; a tie counts here and in neither side's outscored.
+    percent:
+      type: number
+      format: double
+      description: outscored / matches in percent, two decimals.
+  required: [player_id, outscored, matches, percent]
+
+YearReviewScoreGame:
+  type: object
+  properties:
+    game_id:
+      $ref: './common.yaml#/Base58ID'
+  required: [game_id]
 
 YearReviewRatio:
   type: object
@@ -770,10 +800,10 @@ YearReviewShare:
   properties:
     player_games:
       type: integer
-      description: The distinct tagged games the player played in the year — a game played any number of times counts once.
+      description: The distinct games of the kind the player played in the year — a game played any number of times counts once.
     community_games:
       type: integer
-      description: The distinct tagged games anyone in the tenant's feed played, each title once.
+      description: The distinct games of the kind anyone in the tenant's feed played, each title once.
     percent:
       type: number
       format: double
@@ -816,14 +846,29 @@ YearReview:
         The lowest win rate among the games played more than 5 times.
         Omitted when no game qualifies or none was ever lost; when it would
         be the same single game as the best, only one of the two is present.
+    max_rating:
+      type: number
+      format: double
+      description: >-
+        The «Пик рейтинга» card — the highest rating the player held in the
+        tenant's main arena during the year: the greatest rating after a
+        match or a market settlement dated in the year. Omitted without a
+        settlement in the year.
     most_beaten_opponent:
       allOf:
         - $ref: '#/YearReviewOpponent'
-      description: The player the current player took more points from than from anyone else. Omitted without a single pairwise win.
+      description: >-
+        The «Любимый соперник» card — the player the current player outscored
+        more often than anyone else: how many times, out of how many common
+        matches. Omitted without a single opponent outscored.
     nemesis:
       allOf:
-        - $ref: '#/YearReviewOpponent'
-      description: The player who took more points from the current player than anyone else. Omitted without a single pairwise loss.
+        - $ref: '#/YearReviewNemesis'
+      description: >-
+        The «Кошмар года» card — among the opponents met in more than 5
+        common competitive matches, the one outscored in the smallest share
+        of them. Omitted when nobody qualifies, and when the worst of them
+        was outscored in every common match.
     terraforming_mars:
       allOf:
         - $ref: '#/YearReviewRatio'
@@ -843,12 +888,27 @@ YearReview:
       description: >-
         The «Взяточник» share — the same for games tagged «Взятки и
         избавление от карт». Omitted when the player played none.
-    score_67_matches:
-      type: integer
-      description: Matches where the player's score contains "67" — 67, 670, 167, 0.67, 1674. Omitted when zero.
-    score_42_matches:
-      type: integer
-      description: Matches where the player's score contains "42". Omitted when zero.
+    coop_share:
+      allOf:
+        - $ref: '#/YearReviewShare'
+      description: >-
+        The «Командный игрок» share — the same for cooperative play: the
+        distinct games the player played in a coop match out of the distinct
+        games anyone in the tenant's feed played in a coop match. Omitted
+        when the player played none.
+    score_67_game:
+      allOf:
+        - $ref: '#/YearReviewScoreGame'
+      description: >-
+        The «Осуждающий математик» card — the game of the latest match the
+        player finished with a score of exactly 67. Omitted without such a
+        match.
+    score_42_game:
+      allOf:
+        - $ref: '#/YearReviewScoreGame'
+      description: >-
+        The «Добрый математик» card — the game of the latest match the player
+        finished with a score of exactly 42. Omitted without such a match.
     zero_score_matches:
       type: integer
       description: Competitive matches the player finished with a score of exactly 0. Omitted when zero.

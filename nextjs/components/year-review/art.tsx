@@ -334,8 +334,8 @@ export function M67Art({ className }: ArtProps) {
                     <rect key={i} x={x - 9} y={y - 5.5} width="18" height="11" rx="3" fill={i === 2 ? CORAL : SKY} />
                 ))}
             </g>
-            <text x="54" y="70" fontSize="15" fontWeight="700" fill={SUN} fontFamily="inherit" transform="rotate(-14 54 70)">670</text>
-            <text x="176" y="92" fontSize="15" fontWeight="700" fill={CORAL} fontFamily="inherit" transform="rotate(12 176 92)">167</text>
+            <text x="54" y="70" fontSize="15" fontWeight="700" fill={SUN} fontFamily="inherit" transform="rotate(-14 54 70)">67</text>
+            <text x="176" y="92" fontSize="15" fontWeight="700" fill={CORAL} fontFamily="inherit" transform="rotate(12 176 92)">67</text>
             <Spark x={60} y={110} color={LILAC} />
             <Spark x={196} y={34} color={CREAM} />
         </Art>
@@ -404,6 +404,44 @@ export function HunterArt({ className }: ArtProps) {
     );
 }
 
+/** «Пик рейтинга»: the summit of the year, a flag on top and the trail up to it. */
+export function PeakArt({ className }: ArtProps) {
+    return (
+        <Art className={className}>
+            <Ground y={124} rx={96} />
+            {/* The far slope, then the summit with its snow cap. */}
+            <path d="M14 124L86 54l44 46 20-20 76 44z" fill={LILAC} />
+            <path d="M58 124L150 30l72 94z" fill={SKY} />
+            <path d="M150 30l17 22-8-7-7 8-7-7-8 7-8.5-1z" fill={CREAM} />
+            {/* The flag on the summit. */}
+            <path d="M150 30V8" stroke={CREAM} strokeWidth="2.5" strokeLinecap="round" />
+            <path d="M150 8h24l-7 6 7 6h-24z" fill={CORAL} />
+            {/* The trail: the rating's way up, dotted. */}
+            <path d="M28 114C62 112 84 96 104 96S136 62 148 34" stroke={SUN} strokeWidth="3.5" fill="none" strokeDasharray="0.5 8" strokeLinecap="round" />
+            <Spark x={44} y={40} color={CREAM} />
+            <Spark x={208} y={44} color={SUN} />
+            <Spark x={216} y={92} size={0.8} color={MINT} />
+        </Art>
+    );
+}
+
+/** «Командный игрок»: three meeples shoulder to shoulder under a banner. */
+export function TeamArt({ className }: ArtProps) {
+    return (
+        <Art className={className}>
+            <Ground y={122} rx={92} />
+            {/* The banner, its ends forked; one colour for the whole team. */}
+            <path d="M46 30h148l-12 12 12 12H46l12-12z" fill={SUN} />
+            <path d={star(120, 42, 9, 4)} fill={INK} />
+            <Meeple x={86} y={102} scale={1.3} rotate={-8} color={CORAL} />
+            <Meeple x={120} y={94} scale={1.6} color={CORAL} />
+            <Meeple x={154} y={102} scale={1.3} rotate={8} color={CORAL} />
+            <Spark x={30} y={84} color={CREAM} />
+            <Spark x={212} y={86} size={0.8} color={LILAC} />
+        </Art>
+    );
+}
+
 /** The last card: fireworks. */
 export function FinaleArt({ className }: ArtProps) {
     const bursts = [
@@ -452,11 +490,13 @@ const ART: Record<ReviewArt, (props: ArtProps) => ReactNode> = {
     game: GameArt,
     trophy: TrophyArt,
     fallen: FallenArt,
+    peak: PeakArt,
     rival: RivalArt,
     nemesis: NemesisArt,
     mars: MarsArt,
     euro: EuroArt,
     tricks: TricksArt,
+    team: TeamArt,
     m67: M67Art,
     m42: M42Art,
     zero: ZeroArt,

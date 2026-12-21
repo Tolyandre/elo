@@ -46,21 +46,23 @@ describe("buildReviewCards", () => {
                 most_played_game: { game_id: GAME, matches: 8 },
                 best_winrate_game: { game_id: GAME, wins: 5, matches: 7, percent: 71.43 },
                 worst_winrate_game: { game_id: GAME, wins: 1, matches: 6, percent: 16.67 },
-                most_beaten_opponent: { player_id: ALICE, matches: 9 },
-                nemesis: { player_id: MISHA, matches: 11 },
+                max_rating: 987.6,
+                most_beaten_opponent: { player_id: ALICE, outscored: 9, matches: 12 },
+                nemesis: { player_id: MISHA, outscored: 1, matches: 8, percent: 12.5 },
                 terraforming_mars: { player_matches: 6, reference_player_id: MISHA, reference_matches: 4, percent: 150 },
                 euro_share: { player_games: 6, community_games: 40, percent: 15 },
                 tricks_share: { player_games: 3, community_games: 12, percent: 25 },
-                score_67_matches: 4,
-                score_42_matches: 2,
+                coop_share: { player_games: 2, community_games: 5, percent: 40 },
+                score_67_game: { game_id: GAME },
+                score_42_game: { game_id: GAME },
                 zero_score_matches: 5,
                 st_patrick_score_20_matches: 1,
             }),
             names,
         );
         expect(cards.map((c) => c.id)).toEqual([
-            "cover", "total", "most_played", "best", "worst", "rival", "nemesis",
-            "mars", "euro", "tricks", "m67", "m42", "zero", "hunter", "finale",
+            "cover", "total", "most_played", "best", "worst", "peak", "rival", "nemesis",
+            "mars", "euro", "tricks", "coop", "m67", "m42", "zero", "hunter", "finale",
         ]);
         const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
 
@@ -70,18 +72,84 @@ describe("buildReviewCards", () => {
         expect(byId.most_played).toMatchObject({ kicker: "Игра года", headline: "8", count: 8, subject: "Покорение Марса", game: { id: GAME, imageUrl: null } });
         expect(byId.best).toMatchObject({ kicker: "Лучшая игра", headline: "71,43%", count: 71.43, countSuffix: "%", caption: "Побед: 5 из 7" });
         expect(byId.worst).toMatchObject({ kicker: "Игра-испытание", headline: "16,67%", caption: "Побед: 1 из 6" });
-        expect(byId.rival).toMatchObject({ kicker: "Любимый соперник", headline: "Алиса", caption: "В общих партиях: 9 побед" });
-        expect(byId.nemesis).toMatchObject({ kicker: "Кошмар года", headline: "Миша", caption: "В общих партиях: 11 поражений" });
+        // The peak is rounded as the profile rounds a rating, and named as the community's.
+        expect(byId.peak).toMatchObject({ kicker: "Пик рейтинга", headline: "988", count: 988, subject: "максимальный рейтинг за год", caption: "в сообществе «Синие люди»" });
+        // The pairwise cards count times outscored over the pair's common
+        // matches — never wins: the higher score of two is not the match.
+        expect(byId.rival).toMatchObject({ kicker: "Любимый соперник", headline: "Алиса", caption: "9 раз из 12 общих партий вы набрали очков больше, чем Алиса" });
+        expect(byId.nemesis).toMatchObject({ kicker: "Кошмар года", headline: "Миша", caption: "Лишь 1 раз вы набрали очков больше из 8 общих партий" });
         // Names are never declined: the reference player follows a colon.
         expect(byId.mars).toMatchObject({ kicker: "Терраформирование Марса", headline: "150%", subject: "по сравнению с игроком Миша", caption: "Миша: 4 партии с тегом «Марс». У вас — 6" });
         // The shares count titles: the player's games out of the community's.
         expect(byId.euro).toMatchObject({ kicker: "Европеец", subject: "доля разных евро-игр, в которые вы сыграли", caption: "С тегом «Евро»: 6 из 40 игр сообщества" });
         expect(byId.tricks).toMatchObject({ kicker: "Взяточник", subject: "доля разных игр со взятками, в которые вы сыграли", caption: "С тегом «Взятки и избавление от карт»: 3 из 12 игр сообщества" });
-        expect(byId.m67).toMatchObject({ kicker: "Осуждающий математик", headline: "4", caption: "со счётом, в котором спрятано 67" });
-        expect(byId.m42).toMatchObject({ kicker: "Добрый математик", headline: "2", caption: "со счётом, в котором спрятано 42" });
+        expect(byId.coop).toMatchObject({ kicker: "Командный игрок", headline: "40%", subject: "доля разных кооперативных игр, в которые вы сыграли", caption: "Сыграны в кооперативе: 2 из 5 игр сообщества" });
+        // The mathematicians name a game, not a count, and carry its box art.
+        expect(byId.m67).toMatchObject({ kicker: "Осуждающий математик", headline: "Покорение Марса", subject: "ровно 67 очков", caption: "вы завершили партию с мемным счётом", game: { id: GAME, imageUrl: null } });
+        expect(byId.m42).toMatchObject({ kicker: "Добрый математик", headline: "Покорение Марса", subject: "ровно 42 очка", caption: "вы завершили партию с мемным счётом", game: { id: GAME, imageUrl: null } });
         expect(byId.zero).toMatchObject({ kicker: "Вышел в ноль", headline: "5", caption: "с точным нулём в графе очков" });
         expect(byId.hunter).toMatchObject({ kicker: "Славный охотник", headline: "1", count: 1, subject: "партия", caption: "в «Охоте на змей» со счётом ровно 20" });
         expect(byId.finale).toMatchObject({ kicker: "2026 год", headline: "21", subject: "партия", celebrate: true });
+    });
+
+    it("agrees the «раз» and the noun with the rival's numbers", () => {
+        const caption = (outscored: number, matches: number) =>
+            buildReviewCards(review({ total_matches: 30, most_beaten_opponent: { player_id: ALICE, outscored, matches } }), names)
+                .find((c) => c.id === "rival")?.caption;
+        expect(caption(1, 12)).toBe("1 раз из 12 общих партий вы набрали очков больше, чем Алиса");
+        expect(caption(2, 12)).toBe("2 раза из 12 общих партий вы набрали очков больше, чем Алиса");
+        expect(caption(5, 21)).toBe("5 раз из 21 общей партии вы набрали очков больше, чем Алиса");
+        expect(caption(21, 2)).toBe("21 раз из 2 общих партий вы набрали очков больше, чем Алиса");
+        expect(caption(22, 3)).toBe("22 раза из 3 общих партий вы набрали очков больше, чем Алиса");
+    });
+
+    it("agrees the «раз» and the noun with the nemesis's numbers", () => {
+        const caption = (outscored: number, matches: number) =>
+            buildReviewCards(review({ total_matches: 30, nemesis: { player_id: MISHA, outscored, matches, percent: 50 } }), names)
+                .find((c) => c.id === "nemesis")?.caption;
+        expect(caption(1, 8)).toBe("Лишь 1 раз вы набрали очков больше из 8 общих партий");
+        expect(caption(2, 8)).toBe("Лишь 2 раза вы набрали очков больше из 8 общих партий");
+        expect(caption(5, 21)).toBe("Лишь 5 раз вы набрали очков больше из 21 общей партии");
+        // Never once is said in so many words, not as «лишь 0 раз».
+        expect(caption(0, 8)).toBe("Ни разу вы не набрали очков больше в 8 общих партиях");
+        expect(caption(0, 21)).toBe("Ни разу вы не набрали очков больше в 21 общей партии");
+    });
+
+    it("agrees the community's single game with the coop share caption", () => {
+        const [coop] = buildReviewCards(
+            review({ total_matches: 2, coop_share: { player_games: 1, community_games: 1, percent: 100 } }),
+            names,
+        ).filter((c) => c.id === "coop");
+        expect(coop.caption).toBe("Сыграны в кооперативе: 1 из 1 игры сообщества");
+    });
+
+    it("carries the game's box art on the mathematician cards, like the other game cards", () => {
+        const art = "https://example.com/box.jpg";
+        const [m42] = buildReviewCards(review({ total_matches: 3, score_42_game: { game_id: GAME } }), {
+            ...names,
+            gameImage: (id) => (id === GAME ? art : null),
+        }).filter((c) => c.id === "m42");
+        expect(m42.game).toEqual({ id: GAME, imageUrl: art });
+        // A mathematician card is not a count-up: the headline is the game's title.
+        expect(m42.count).toBeUndefined();
+    });
+
+    it("shows the peak only with a settlement in the year, and rounds it as the profile does", () => {
+        const peak = (maxRating?: number) =>
+            buildReviewCards(review({ total_matches: 3, max_rating: maxRating }), names).find((c) => c.id === "peak");
+        expect(peak()).toBeUndefined();
+        expect(peak(987.4)).toMatchObject({ headline: "987", count: 987 });
+        expect(peak(987.6)).toMatchObject({ headline: "988", count: 988 });
+        // Thousands are grouped the Russian way — the separator is the locale's.
+        expect(peak(1234)?.headline).toMatch(/^1\D234$/);
+        // A rating can be below zero where the arena starts at zero.
+        expect(peak(-12.4)).toMatchObject({ headline: "-12", count: -12 });
+    });
+
+    it("names no community on the peak card when the page knows none", () => {
+        const [card] = buildReviewCards(review({ total_matches: 3, max_rating: 100 }), { ...names, tenantName: null })
+            .filter((c) => c.id === "peak");
+        expect(card.caption).toBeUndefined();
     });
 
     it("tells the reference player their «Марс» card is the yardstick", () => {
