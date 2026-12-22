@@ -28,6 +28,7 @@ import { PageContainer } from "@/components/page-container";
 import { LoadingRows } from "@/components/loading-rows";
 import { EmptyState } from "@/components/empty-state";
 import { AdminPageTabs } from "@/components/admin/admin-page-tabs";
+import type { AuditNameResolver } from "@/lib/audit-display";
 
 export default function AdminUsersPage() {
   const { id: currentUserId, canEdit } = useMe();
@@ -46,6 +47,18 @@ export default function AdminUsersPage() {
     () => new Map(players.map((p) => [p.id, playerDisplayName(p)])),
     [players, playerDisplayName],
   );
+
+  // Accounts have no app-wide list, so the journal takes their names from the
+  // list this page already holds. The auth type rides along: the journal
+  // marks a name with its account type like every user name (ADR-43).
+  const resolveJournalName = useMemo<AuditNameResolver>(() => {
+    const byId = new Map((users ?? []).map((u) => [String(u.id), u]));
+    return (entityType, entityId) => {
+      if (entityType !== "user") return undefined;
+      const user = byId.get(entityId);
+      return user && { name: user.name, authType: user.auth_type };
+    };
+  }, [users]);
 
   // Search by account or by the linked player's name; the page already holds
   // the whole list, so the filter is local.
@@ -125,7 +138,7 @@ export default function AdminUsersPage() {
       />
       <BackButton href="/admin" />
 
-      <AdminPageTabs entityType="user" mainLabel="Пользователи">
+      <AdminPageTabs entityType="user" mainLabel="Пользователи" resolveName={resolveJournalName}>
         {loading && <LoadingRows />}
 
         {error && (

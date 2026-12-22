@@ -1,7 +1,7 @@
 // Pure mapping from audit entries to display rows. Kept free of React so it
 // is unit-testable (__tests__/audit-display.test.ts).
 
-import type { AuditEntry, AuditEntityType } from "@/app/api";
+import type { AuditEntry, AuditEntityType, AuthType } from "@/app/api";
 import type { Base58ID } from "@/lib/id";
 
 // Accusative-case nouns for summary phrases ("создал игру", "удалил игрока").
@@ -35,57 +35,58 @@ export type TenantUpdateRow =
     | { kind: "icon"; old: string | null; new: string | null }
     | { kind: "clubs"; added: Base58ID[]; removed: Base58ID[] };
 
-/** Looks up the current display name of an audited entity; undefined when it
- * cannot be resolved client-side (deleted entity, no app-wide list). */
-export type AuditNameResolver = (entityType: AuditEntityType, entityId: string) => string | undefined;
+/**
+ * What an audit row calls its entity. A user account carries its auth type
+ * (ADR-43): the row renders such a name through `UserName`, with the icon of
+ * the account type — never as a bare string.
+ */
+export type AuditEntityName = { name: string; authType?: AuthType | null };
 
 /**
- * Collapsed-row summary, e.g. "создал игру «Skull King»". The entity name is
- * resolved via entity_id (current name, even for historical rows) with the
- * details document (created/deleted events) as fallback; rows whose name
- * cannot be resolved render the plain entity id next to the summary instead
- * (see auditEntityName). Match rows never carry a name.
+ * Looks up the current display name of an audited entity; undefined when it
+ * cannot be resolved client-side (deleted entity, no list holds it).
  */
-export function auditSummary(entry: AuditEntry, resolveName?: AuditNameResolver): string {
-    const suffix = nameSuffix(entry, resolveName);
+export type AuditNameResolver = (entityType: AuditEntityType, entityId: string) => AuditEntityName | undefined;
+
+/**
+ * The row's predicate without the entity name: "создал игру", "добавил
+ * партию", "изменил коллекцию игрока". The row appends the name itself in
+ * quotes — a user account's is a `UserName`, not text.
+ */
+export function auditPredicate(entry: AuditEntry): string {
     switch (entry.action) {
         case "created":
             if (entry.entity_type === "match") return "добавил партию";
-            return `создал ${ENTITY_NOUN[entry.entity_type]}${suffix}`;
+            return `создал ${ENTITY_NOUN[entry.entity_type]}`;
         case "updated":
             // A collection edit on a player reads as its own thing — "изменил
             // игрока" would suggest a rename (the details tell which games).
-            if (entry.details?.kind === "player-collection") return `изменил коллекцию игрока${suffix}`;
-            return `изменил ${ENTITY_NOUN[entry.entity_type]}${suffix}`;
+            if (entry.details?.kind === "player-collection") return "изменил коллекцию игрока";
+            return `изменил ${ENTITY_NOUN[entry.entity_type]}`;
         case "deleted":
-            return `удалил ${ENTITY_NOUN[entry.entity_type]}${suffix}`;
+            return `удалил ${ENTITY_NOUN[entry.entity_type]}`;
     }
 }
 
 /**
- * The entity's display name for an audit row: the context-resolved current
- * name, else the at-event-time name from the details document (what
- * created/deleted rows showed before resolution existed). undefined means
- * nothing resolvable — the row shows the plain entity_id (except match rows,
- * which have no name anywhere).
+ * The entity's display name for an audit row: the resolved current name,
+ * else the at-event-time name from the details document (what created/deleted
+ * rows showed before resolution existed). undefined means nothing resolvable
+ * — the row shows the plain entity_id (except match rows, which have no name
+ * anywhere).
  */
-export function auditEntityName(entry: AuditEntry, resolveName?: AuditNameResolver): string | undefined {
+export function auditEntityName(entry: AuditEntry, resolveName?: AuditNameResolver): AuditEntityName | undefined {
     if (entry.entity_type === "match") return undefined;
     return resolveName?.(entry.entity_type, entry.entity_id) ?? detailsName(entry);
 }
 
-function nameSuffix(entry: AuditEntry, resolveName?: AuditNameResolver): string {
-    const name = auditEntityName(entry, resolveName);
-    return name ? ` «${name}»` : "";
-}
-
-function detailsName(entry: AuditEntry): string | undefined {
-    if (entry.details?.kind === "entity") return entry.details.name;
+function detailsName(entry: AuditEntry): AuditEntityName | undefined {
+    if (entry.details?.kind === "entity") return { name: entry.details.name };
     // Camp arenas (ADR-27): create carries the new name, delete the final one.
     if (entry.details?.kind === "arena-camp-config") {
         const change = entry.details.changes.name;
         const name = entry.action === "deleted" ? change?.from : change?.to;
-        return name ?? undefined;
+        return name == null ? undefined : { name };
     }
     return undefined;
 }

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { AuditEntityType } from "@/app/api";
+import type { AuditNameResolver } from "@/lib/audit-display";
 import type { Base58ID } from "@/lib/id";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AuditLog } from "@/components/audit/audit-log";
@@ -14,6 +15,7 @@ import { AuditLog } from "@/components/audit/audit-log";
 export function AdminPageTabs({
     entityType,
     entityId,
+    resolveName,
     mainLabel = "Основное",
     extraTab,
     children,
@@ -23,6 +25,8 @@ export function AdminPageTabs({
     entityType: AuditEntityType | AuditEntityType[];
     /** Narrow the log to one entity (club detail page); omit for the type-wide feed. */
     entityId?: Base58ID;
+    /** Names for an entity type no app-wide context holds — the page's own list (users). */
+    resolveName?: AuditNameResolver;
     mainLabel?: string;
     /** Optional middle tab between the main tab and the audit log (e.g. games → tags). */
     extraTab?: { label: string; content: ReactNode };
@@ -41,7 +45,7 @@ export function AdminPageTabs({
             <TabsContent value="main">{children}</TabsContent>
             {extraTab && <TabsContent value="extra">{extraTab.content}</TabsContent>}
             <TabsContent value="audit">
-                <AuditLog entityType={entityType} entityId={entityId} />
+                <AuditLog entityType={entityType} entityId={entityId} resolveName={resolveName} />
             </TabsContent>
         </Tabs>
     );

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AuditEntry, AuditEntityType } from "@/app/api";
 import { getAuditPagePromise } from "@/app/api";
+import type { AuditNameResolver } from "@/lib/audit-display";
 import type { Base58ID } from "@/lib/id";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -11,16 +12,20 @@ import { AuditEntryRow } from "./audit-entry-row";
 /**
  * Audit feed for one or more entity types (admin tabs — the games tab mixes
  * game and tag events) or one entity (match history). Latest first;
- * "Показать ещё" follows the cursor while one is offered.
+ * "Показать ещё" follows the cursor while one is offered. `resolveName` adds
+ * a name source for an entity type no app-wide context holds (the users page:
+ * the accounts).
  */
 export function AuditLog({
     entityType,
     entityId,
+    resolveName,
     emptyText = "Событий пока нет",
     className,
 }: {
     entityType: AuditEntityType | AuditEntityType[];
     entityId?: Base58ID;
+    resolveName?: AuditNameResolver;
     emptyText?: string;
     className?: string;
 }) {
@@ -88,7 +93,7 @@ export function AuditLog({
         <div className={className}>
             <div className="divide-y">
                 {entries.map((entry) => (
-                    <AuditEntryRow key={entry.id} entry={entry} />
+                    <AuditEntryRow key={entry.id} entry={entry} resolveName={resolveName} />
                 ))}
             </div>
             {next && (

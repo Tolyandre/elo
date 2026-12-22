@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "@/app/api";
-import { auditEntityName, auditIsExpandable, auditSummary, formatScore, matchUpdateRows, tenantUpdateRows, type AuditNameResolver } from "@/lib/audit-display";
+import { auditEntityName, auditIsExpandable, auditPredicate, formatScore, matchUpdateRows, tenantUpdateRows, type AuditNameResolver } from "@/lib/audit-display";
 import type { Base58ID } from "@/lib/id";
 
 function entry(partial: Partial<AuditEntry>): AuditEntry {
@@ -18,22 +18,16 @@ function entry(partial: Partial<AuditEntry>): AuditEntry {
     };
 }
 
-describe("auditSummary", () => {
-    it("uses entity names from created/deleted details", () => {
-        expect(auditSummary(entry({ details: { kind: "entity", name: "Skull King" } })))
-            .toBe("создал игру «Skull King»");
-        expect(auditSummary(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } })))
-            .toBe("удалил игрока «Аня»");
+describe("auditPredicate", () => {
+    it("names the action and the entity", () => {
+        expect(auditPredicate(entry({}))).toBe("создал игру");
+        expect(auditPredicate(entry({ entity_type: "player", action: "deleted" }))).toBe("удалил игрока");
+        expect(auditPredicate(entry({ entity_type: "user", action: "updated" }))).toBe("изменил пользователя");
     });
 
     it("matches are added, not created", () => {
-        expect(auditSummary(entry({ entity_type: "match" }))).toBe("добавил партию");
-        expect(auditSummary(entry({ entity_type: "match", action: "updated" }))).toBe("изменил партию");
-    });
-
-    it("user permission updates read 'изменил пользователя' and expand to the diff", () => {
-        expect(auditSummary(entry({ entity_type: "user", action: "updated" }))).toBe("изменил пользователя");
-        expect(auditIsExpandable(entry({ entity_type: "user", action: "updated", details: { kind: "user-update", changes: { schema_version: 1, allow_editing: { from: false, to: true } } } }))).toBe(true);
+        expect(auditPredicate(entry({ entity_type: "match" }))).toBe("добавил партию");
+        expect(auditPredicate(entry({ entity_type: "match", action: "updated" }))).toBe("изменил партию");
     });
 
     it("collection edits read 'изменил коллекцию игрока', not 'изменил игрока'", () => {
@@ -42,33 +36,36 @@ describe("auditSummary", () => {
             action: "updated",
             details: { kind: "player-collection", changes: { schema_version: 1, op: "add", game_id: "g1" as Base58ID, game_title: "Каркассон" } },
         });
-        expect(auditSummary(e, () => "Аня")).toBe("изменил коллекцию игрока «Аня»");
+        expect(auditPredicate(e)).toBe("изменил коллекцию игрока");
         expect(auditIsExpandable(e)).toBe(true);
     });
+});
 
-    it("updates (renames included) expand into the field diff and show the current name", () => {
-        const e = entry({ action: "updated", details: { kind: "game-update", changes: { schema_version: 1, name: { from: "Было", to: "Стало" } } } });
-        expect(auditIsExpandable(e)).toBe(true);
-        expect(auditSummary(e)).toBe("изменил игру");
+describe("auditEntityName", () => {
+    it("uses entity names from created/deleted details", () => {
+        expect(auditEntityName(entry({ details: { kind: "entity", name: "Skull King" } }))).toEqual({ name: "Skull King" });
+        expect(auditEntityName(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } }))).toEqual({ name: "Аня" });
     });
 
-    it("inlines the context-resolved current name on every action", () => {
-        const resolveName: AuditNameResolver = (type, id) => (id === "eid" ? `Имя ${type}` : undefined);
-        expect(auditSummary(entry({ entity_type: "tenant", action: "updated" }), resolveName))
-            .toBe("изменил сообщество «Имя tenant»");
-        expect(auditSummary(entry({ action: "updated", details: { kind: "game-update", changes: { schema_version: 1, name: { from: "Было", to: "Стало" } } } }), resolveName))
-            .toBe("изменил игру «Имя game»");
-        expect(auditSummary(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } }), resolveName))
-            .toBe("удалил игрока «Имя player»");
+    it("prefers the resolved current name over the details document, on every action", () => {
+        const resolveName: AuditNameResolver = (type, id) => (id === "eid" ? { name: `Имя ${type}` } : undefined);
+        expect(auditEntityName(entry({ entity_type: "tenant", action: "updated" }), resolveName)).toEqual({ name: "Имя tenant" });
+        expect(auditEntityName(entry({ action: "updated", details: { kind: "game-update", changes: { schema_version: 1, name: { from: "Было", to: "Стало" } } } }), resolveName)).toEqual({ name: "Имя game" });
+        expect(auditEntityName(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } }), resolveName)).toEqual({ name: "Имя player" });
     });
 
-    it("unresolvable names fall back to the details doc, then to the plain id", () => {
-        // Deleted entity: the context has no row, the details document still
+    it("keeps the account type of a resolved user, so the row marks the name with it", () => {
+        const resolved = { name: "Иван", authType: "delegated" as const };
+        expect(auditEntityName(entry({ entity_type: "user", action: "updated" }), () => resolved)).toEqual(resolved);
+    });
+
+    it("unresolvable names fall back to the details doc, then to nothing", () => {
+        // Deleted entity: the resolver has no row, the details document still
         // carries the at-event-time name.
-        expect(auditSummary(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } })))
-            .toBe("удалил игрока «Аня»");
+        expect(auditEntityName(entry({ entity_type: "player", action: "deleted", details: { kind: "entity", name: "Аня" } }))).toEqual({ name: "Аня" });
         // Nothing resolvable — the row component shows the plain entity_id.
         expect(auditEntityName(entry({ entity_type: "tenant", action: "updated" }))).toBeUndefined();
+        expect(auditEntityName(entry({ entity_type: "user", action: "updated" }))).toBeUndefined();
         expect(auditEntityName(entry({ entity_type: "arena", action: "created" }))).toBeUndefined();
         // Matches never carry a name anywhere.
         expect(auditEntityName(entry({ entity_type: "match" }))).toBeUndefined();
@@ -82,6 +79,8 @@ describe("auditIsExpandable", () => {
         expect(auditIsExpandable(entry({ action: "deleted" }))).toBe(false);
         expect(auditIsExpandable(entry({ entity_type: "match", action: "updated", details: { kind: "match-update", changes: { schema_version: 1, date: null, game: null, player_changes: [], calculator_changed: false } } }))).toBe(true);
         expect(auditIsExpandable(entry({ action: "updated", details: { kind: "player-update", changes: { schema_version: 1, name: { from: "a", to: "b" } } } }))).toBe(true);
+        expect(auditIsExpandable(entry({ action: "updated", details: { kind: "game-update", changes: { schema_version: 1, name: { from: "Было", to: "Стало" } } } }))).toBe(true);
+        expect(auditIsExpandable(entry({ entity_type: "user", action: "updated", details: { kind: "user-update", changes: { schema_version: 1, allow_editing: { from: false, to: true } } } }))).toBe(true);
         expect(auditIsExpandable(entry({ entity_type: "tenant", action: "updated", details: { kind: "tenant-update", changes: { schema_version: 2, name: null, arena_membership_mode: null, tournaments_openness: null, starting_rating: null, leagues_changed: false, catch_up_changed: false, icon: null, clubs: null } } }))).toBe(true);
         // Legacy updated rows with the plain entity shape have no diff to show.
         expect(auditIsExpandable(entry({ action: "updated", details: { kind: "entity", name: "x" } }))).toBe(false);

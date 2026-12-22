@@ -6,15 +6,17 @@ import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@/app/api";
+import type { AuditNameResolver } from "@/lib/audit-display";
 import type { Base58ID } from "@/lib/id";
 
 const state = vi.hoisted(() => ({
     canEdit: true,
-    users: [] as unknown[],
+    users: [] as unknown[] | undefined,
     revoked: [] as string[],
     inviteOpen: false,
     invalidated: 0,
     onRedeemed: null as (() => void) | null,
+    resolveJournalName: null as unknown,
 }));
 
 vi.mock("@/app/api", async () => {
@@ -61,8 +63,12 @@ vi.mock("@/app/pageHeaderContext", async (importOriginal) => {
         ),
     };
 });
+// Stands in for the tabs; a test calls the journal's name source the page
+// hands over, the way the real tabs hand it to the audit log.
 vi.mock("@/components/admin/admin-page-tabs", () => ({
-    AdminPageTabs: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    AdminPageTabs: ({ children, resolveName }: { children: ReactNode; resolveName?: AuditNameResolver }) => (
+        <div ref={() => { state.resolveJournalName = resolveName ?? null; }}>{children}</div>
+    ),
 }));
 vi.mock("@/components/back-button", () => ({
     BackButton: () => null,
@@ -157,6 +163,7 @@ describe("AdminUsersPage", () => {
         state.revoked = [];
         state.invalidated = 0;
         state.onRedeemed = null;
+        state.resolveJournalName = null;
     });
 
     it("lists every account with its type", () => {
@@ -229,6 +236,28 @@ describe("AdminUsersPage", () => {
         expect(view.button("Выдать доступ по QR")).toBeNull();
         expect(view.button("Завершить доступ")).toBeNull();
         expect(view.text()).toContain("по доверенности");
+        view.unmount();
+    });
+
+    // Accounts have no app-wide list: the journal names them from the page's
+    // own list, each with the type that marks it (ADR-43) — never by id.
+    it("hands the journal the account names the page lists, with their types", () => {
+        const view = renderPage();
+        const resolve = state.resolveJournalName as AuditNameResolver | null;
+        expect(resolve).not.toBeNull();
+        expect(resolve?.("user", "u-ivan")).toEqual({ name: "Иван", authType: "google" });
+        expect(resolve?.("user", "u-anne")).toEqual({ name: "Skull Fan по доверенности Иван", authType: "delegated" });
+        // Not in the list, or not an account: nothing to name it by.
+        expect(resolve?.("user", "u-gone")).toBeUndefined();
+        expect(resolve?.("player", "u-ivan")).toBeUndefined();
+        view.unmount();
+    });
+
+    it("has no account names for the journal until the list has loaded", () => {
+        state.users = undefined;
+        const view = renderPage();
+        const resolve = state.resolveJournalName as AuditNameResolver | null;
+        expect(resolve?.("user", "u-ivan")).toBeUndefined();
         view.unmount();
     });
 
