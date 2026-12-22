@@ -1,24 +1,23 @@
--- Squashed schema representing the state after all migrations through 084.
--- New databases run only this file. Existing databases at version 084 —
+-- Squashed schema representing the state after all migrations through 093.
+-- New databases run only this file. Existing databases at version 093 —
 -- production included — skip it automatically: golang-migrate records only the
 -- version number, so their startup migration reports "no change".
 --
--- Folds in, on top of the previous squash baseline (061): board-game metadata
--- (canonical names, BGG/Tesera refs, box art — ADR-31), the DB-generated
--- display name, tournament slot advancement and the minimal score gate
--- (ADR-30), game modes and the coop exclusion (ADR-33), the guarantor-L
--- retirement (ADR-34), the tenant rework (ADR-36 phases 1–7: tenants as
--- first-class entities, club membership stints, main-arena attribution,
--- market/tournament/table ownership, the corrections/bet-limit retirement,
--- the «Все партии» mode), the audit widening (tenant/user/club/arena/
--- player-collection kinds; renames folded into updates) and player game
--- collections. Intermediate shapes that later migrations replaced or dropped
--- (the corrections table, the per-market max_guarantor_loss, the "promote"
--- column name, the "renamed" audit action, the hand-maintained games.name)
--- never existed for databases built from this file and are not recreated.
--- Renamed objects keep their historical constraint names (bets_amount_check,
--- tournament_slots_promote_check, the tournament_slot_promotions_* family) so
--- fresh databases match migrated ones exactly.
+-- Folds in, on top of the previous squash baseline (084): the game recency
+-- stamp (games.updated_at), the year review (ADR-40: the tenant feed
+-- membership function and the review cache), revocable login sessions (ADR-42)
+-- and delegated access by QR code (ADR-43: provider-neutral identity, the
+-- user_accounts read model, login_invites). Intermediate shapes that later
+-- migrations replaced or dropped never existed for databases built from this
+-- file and are not recreated: the corrections table, the per-market
+-- max_guarantor_loss, the "promote" column name, the "renamed" audit action,
+-- the hand-maintained games.name, the google_oauth_* column names, the UNIQUE
+-- constraints on the provider id and on player_id, and the reverted
+-- matches.updated_at stamp. Renamed objects keep their historical constraint
+-- names (bets_amount_check, tournament_slots_promote_check, the
+-- tournament_slot_promotions_* family) and columns added after a table's first
+-- release sit last (games.updated_at, users.auth_type,
+-- users.delegated_by_user_id) so fresh databases match migrated ones exactly.
 --
 -- Ids are client-generated ULIDs stored as UUID (ADR-01 §22, ADR-06): the id
 -- columns carry no default and inserts must supply one. The seeded rows below
@@ -88,12 +87,45 @@ CREATE TABLE games (
     -- mixed; individual matches snapshot the resolved mode so later game edits
     -- never rewrite history.
     game_mode TEXT NOT NULL DEFAULT 'competitive',
+    -- updated_at backs the admin games list's «Недавно изменённые» sort:
+    -- creation sets it via the default, the trigger below bumps it on every
+    -- update that actually changes the row (a no-op save keeps the old stamp).
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT games_game_mode_check CHECK (game_mode IN ('competitive', 'coop', 'mixed'))
 );
 
 -- Display names stay unique. An index (not a column constraint): the
 -- generated column predates the UNIQUE index in the migration chain.
 CREATE UNIQUE INDEX games_name_unique ON games (name);
+
+CREATE FUNCTION games_touch_updated_at() RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    -- `name` is a generated column (its NEW value is not computed yet in a
+    -- BEFORE trigger), so the comparison spells out the writable ones. A
+    -- write that changes none of them — saving the dialog without an edit —
+    -- must not refresh the recency stamp.
+    IF NEW.name_en IS NOT DISTINCT FROM OLD.name_en
+       AND NEW.name_ru IS NOT DISTINCT FROM OLD.name_ru
+       AND NEW.alias IS NOT DISTINCT FROM OLD.alias
+       AND NEW.bgg_id IS NOT DISTINCT FROM OLD.bgg_id
+       AND NEW.tesera_id IS NOT DISTINCT FROM OLD.tesera_id
+       AND NEW.game_mode IS NOT DISTINCT FROM OLD.game_mode
+       AND NEW.image_url IS NOT DISTINCT FROM OLD.image_url
+       AND NEW.image_thumb_url IS NOT DISTINCT FROM OLD.image_thumb_url
+    THEN
+        NEW.updated_at = OLD.updated_at;
+    ELSE
+        NEW.updated_at = now();
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER games_updated_at
+BEFORE UPDATE ON games
+FOR EACH ROW EXECUTE FUNCTION games_touch_updated_at();
 
 CREATE TABLE players (
     id             UUID PRIMARY KEY,
@@ -155,19 +187,103 @@ CREATE TABLE matches (
 CREATE INDEX matches_has_calculator_data_idx
     ON matches (id) WHERE calculator_kind IS NOT NULL;
 
+-- Users (ADR-43): identity is provider-neutral, so another OIDC provider is
+-- one auth_type value and one callback rather than another schema change.
+-- auth_subject is the provider's stable id (Google's "sub"; NULL for a
+-- delegated account) and name is the provider-supplied display name (a
+-- delegated account stores the name it was granted under).
 CREATE TABLE users (
-    id                     UUID    NOT NULL PRIMARY KEY,
-    allow_editing          BOOLEAN NOT NULL,
-    google_oauth_user_id   TEXT    NOT NULL UNIQUE,
-    google_oauth_user_name TEXT    NOT NULL,
-    player_id              UUID    NULL REFERENCES players(id) ON DELETE SET NULL,
+    id                   UUID    NOT NULL PRIMARY KEY,
+    allow_editing        BOOLEAN NOT NULL,
+    auth_subject         TEXT    NULL,
+    name                 TEXT    NOT NULL,
+    player_id            UUID    NULL REFERENCES players(id) ON DELETE SET NULL,
     -- Pre-UUID SERIAL id kept for JWT "sub" fallback (ADR-08); NULL for users
     -- created after the ULID switch.
-    legacy_int_id          INTEGER NULL,
-    CONSTRAINT users_player_id_unique UNIQUE (player_id)
+    legacy_int_id        INTEGER NULL,
+    auth_type            TEXT    NOT NULL DEFAULT 'google',
+    delegated_by_user_id UUID    NULL REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT users_auth_type_check CHECK (auth_type IN ('google', 'delegated')),
+    -- A delegated account is vouched for by exactly one user and has no
+    -- provider identity; a provider-backed account is the reverse.
+    CONSTRAINT users_auth_shape_check CHECK (
+        (auth_type = 'delegated' AND delegated_by_user_id IS NOT NULL AND auth_subject IS NULL)
+        OR (auth_type <> 'delegated' AND auth_subject IS NOT NULL AND delegated_by_user_id IS NULL)
+    )
 );
 
 CREATE UNIQUE INDEX users_legacy_int_id_idx ON users (legacy_int_id);
+
+-- Several accounts may control one player: a player who arrived by QR code
+-- later signs in with their own Google account — or with several, when they
+-- forget which one they used. One account still controls at most one player
+-- (the single player_id column). One delegated account exists per
+-- (player, granter): a new QR code from the same granter lets the same
+-- account back in.
+CREATE INDEX users_player_idx ON users (player_id);
+CREATE UNIQUE INDEX users_auth_identity_idx
+    ON users (auth_type, auth_subject) WHERE auth_subject IS NOT NULL;
+CREATE UNIQUE INDEX users_delegation_idx
+    ON users (player_id, delegated_by_user_id) WHERE auth_type = 'delegated';
+
+-- The read model of a user: the display name of a delegated account is
+-- composed at read time, so it follows a renamed player or granter (the audit
+-- feed resolves actor names the same way). It falls back to the stored name
+-- when the player or the granter is gone.
+CREATE VIEW user_accounts AS
+SELECT
+    u.id,
+    u.allow_editing,
+    u.auth_type,
+    u.auth_subject,
+    u.name,
+    u.player_id,
+    u.legacy_int_id,
+    u.delegated_by_user_id,
+    CASE
+        WHEN u.auth_type = 'delegated' AND p.id IS NOT NULL AND g.id IS NOT NULL
+            THEN p.name || ' по доверенности ' || g.name
+        ELSE u.name
+    END::text AS display_name
+FROM users u
+LEFT JOIN players p ON p.id = u.player_id
+LEFT JOIN users g ON g.id = u.delegated_by_user_id;
+
+-- Sessions (ADR-42): one row per login. The session JWT carries the row's id
+-- as "sid"; a request is authenticated only while the row exists, so a logout
+-- (or a deleted user) ends the session for every copy of the token. The JWT
+-- itself stays sliding: it is renewed while the user is active and expires
+-- after cookie_ttl_seconds of inactivity. Logins delete the sessions that
+-- have run out — those whose last renewal is older than the token TTL, so no
+-- token for them can still validate.
+CREATE TABLE auth_sessions (
+    id            UUID PRIMARY KEY,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX auth_sessions_user_idx ON auth_sessions(user_id);
+CREATE INDEX auth_sessions_last_seen_idx ON auth_sessions(last_seen_at);
+
+-- The QR codes (ADR-43): one row per issued code. The token itself is never
+-- stored — only its SHA-256 — and a code is single-use: redeeming it is the
+-- atomic "used_at IS NULL" update, so a second scan, or a scan after expires_at,
+-- finds nothing. tenant_id is the granter's current community, so the newcomer
+-- lands in it instead of the tenant chooser (ADR-36).
+CREATE TABLE login_invites (
+    id                  UUID PRIMARY KEY,
+    token_hash          TEXT NOT NULL UNIQUE,
+    player_id           UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    tenant_id           UUID NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    created_by_user_id  UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at          TIMESTAMPTZ NOT NULL,
+    used_at             TIMESTAMPTZ NULL,
+    used_user_id        UUID NULL REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE INDEX login_invites_expires_idx ON login_invites (expires_at);
 
 CREATE TABLE match_scores (
     match_id  UUID  NOT NULL,
@@ -773,21 +889,78 @@ AS $$
     END
 $$;
 
--- Tenant main-arena attribution (ADR-36, phase 2): the tenant predicate —
--- openness evaluated at the match date against the membership stint history
--- of the tenant's clubs — decides membership for every arena with a
--- tenant_id. The converted global arena's unconditional match_filter stays on
--- the row for mechanical reasons (schema, the games-tab exclusion) but no
--- longer decides membership; member-less matches therefore leave a main arena
--- at the next recalculation, as the ADR states.
+-- Tenant feed membership (ADR-40): the tenant predicate — openness evaluated
+-- at the match date against the membership stint history of the tenant's
+-- clubs — as its own function, without the arena's coop guard. The year
+-- review is not an arena: it counts community life like the feed, coop
+-- included, and dispatches to this canonical openness rule instead of
+-- inlining it. Call sites: pkg/db/query/year_review.sql, players.sql.
 --
--- The predicate cannot live inside arena_contains_match: that function must
--- stay a pure inlinable expression (ADR-28 — a body with sub-SELECTs is never
--- inlined), while membership-at-date needs table probes. This dedicated
--- function is the explicit exception; the arena queries dispatch to it with
--- CASE WHEN a.tenant_id IS NOT NULL and keep arena_contains_match for every
--- other flavor. It is only evaluated for tenant arenas, so the non-inlined
--- cost stays proportional to the (small) number of tenants.
+-- Like tenant_arena_contains_match below, this predicate cannot live inside
+-- arena_contains_match: that function must stay a pure inlinable expression
+-- (ADR-28 — a body with sub-SELECTs is never inlined), while
+-- membership-at-date needs table probes. These two are the explicit exception.
+CREATE FUNCTION tenant_match_in_feed(
+    p_tenant_id        uuid,
+    p_membership_mode  text,
+    p_match_id         uuid,
+    p_match_date       timestamptz
+) RETURNS boolean
+LANGUAGE sql
+STABLE
+AS $$
+    SELECT CASE p_membership_mode
+        WHEN 'all' THEN
+            -- Every match counts; membership is irrelevant.
+            true
+        WHEN 'any_member' THEN
+            -- At least one participant was a member of any club of the
+            -- tenant at the match date; friends playing along accumulate
+            -- rating in the arena and are listed.
+            EXISTS (
+                SELECT 1
+                FROM match_scores ms
+                JOIN clubs c
+                  ON c.tenant_id = p_tenant_id
+                JOIN player_club_membership pcm
+                  ON pcm.club_id = c.id
+                 AND pcm.player_id = ms.player_id
+                 AND pcm.joined_at <= p_match_date
+                 AND (pcm.left_at IS NULL OR pcm.left_at > p_match_date)
+                WHERE ms.match_id = p_match_id
+            )
+        WHEN 'members_only' THEN
+            -- All participants were members of clubs of the tenant
+            -- (possibly different ones) at the match date. Closed stints
+            -- still cover their dates, so history stays put.
+            NOT EXISTS (
+                SELECT 1
+                FROM match_scores ms
+                WHERE ms.match_id = p_match_id
+                  AND NOT EXISTS (
+                    SELECT 1
+                    FROM clubs c
+                    JOIN player_club_membership pcm
+                      ON pcm.club_id = c.id
+                     AND pcm.player_id = ms.player_id
+                     AND pcm.joined_at <= p_match_date
+                     AND (pcm.left_at IS NULL OR pcm.left_at > p_match_date)
+                    WHERE c.tenant_id = p_tenant_id
+                  )
+            )
+        ELSE false
+    END
+$$;
+
+-- Tenant main-arena attribution (ADR-36, phase 2): the tenant predicate
+-- decides membership for every arena with a tenant_id. The converted global
+-- arena's unconditional match_filter stays on the row for mechanical reasons
+-- (schema, the games-tab exclusion) but no longer decides membership;
+-- member-less matches therefore leave a main arena at the next recalculation,
+-- as the ADR states. The arena queries dispatch to it with CASE WHEN
+-- a.tenant_id IS NOT NULL and keep arena_contains_match for every other
+-- flavor. It is only evaluated for tenant arenas, so the non-inlined cost
+-- stays proportional to the (small) number of tenants.
 CREATE FUNCTION tenant_arena_contains_match(
     p_tenant_id        uuid,
     p_membership_mode  text,
@@ -798,50 +971,44 @@ CREATE FUNCTION tenant_arena_contains_match(
 LANGUAGE sql
 STABLE
 AS $$
-    SELECT p_match_mode <> 'coop' AND (
-        CASE p_membership_mode
-            WHEN 'all' THEN
-                -- Every rated match counts; membership is irrelevant.
-                true
-            WHEN 'any_member' THEN
-                -- At least one participant was a member of any club of the
-                -- tenant at the match date; friends playing along accumulate
-                -- rating in the arena and are listed.
-                EXISTS (
-                    SELECT 1
-                    FROM match_scores ms
-                    JOIN clubs c
-                      ON c.tenant_id = p_tenant_id
-                    JOIN player_club_membership pcm
-                      ON pcm.club_id = c.id
-                     AND pcm.player_id = ms.player_id
-                     AND pcm.joined_at <= p_match_date
-                     AND (pcm.left_at IS NULL OR pcm.left_at > p_match_date)
-                    WHERE ms.match_id = p_match_id
-                )
-            WHEN 'members_only' THEN
-                -- All participants were members of clubs of the tenant
-                -- (possibly different ones) at the match date. Closed stints
-                -- still cover their dates, so history stays put.
-                NOT EXISTS (
-                    SELECT 1
-                    FROM match_scores ms
-                    WHERE ms.match_id = p_match_id
-                      AND NOT EXISTS (
-                        SELECT 1
-                        FROM clubs c
-                        JOIN player_club_membership pcm
-                          ON pcm.club_id = c.id
-                         AND pcm.player_id = ms.player_id
-                         AND pcm.joined_at <= p_match_date
-                         AND (pcm.left_at IS NULL OR pcm.left_at > p_match_date)
-                        WHERE c.tenant_id = p_tenant_id
-                      )
-                )
-            ELSE false
-        END
-    )
+    SELECT p_match_mode <> 'coop'
+        AND tenant_match_in_feed(p_tenant_id, p_membership_mode, p_match_id, p_match_date)
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Year review (ADR-40): the cached per-player-per-year statistics. A review is
+-- computed on request and stored per (tenant, player, year); a row is valid
+-- only while its version equals the counter in year_review_cache_state. The
+-- counter is a plain row, not a sequence: nextval is visible to other sessions
+-- before the writing transaction commits, so a review computed against data a
+-- concurrent match write had not committed yet could be cached under the new
+-- version and served stale. A row counter changes only on commit.
+--
+-- The bump is deliberately global (all tenants, players and years): a match
+-- recorded under one tenant can reach another tenant's feed (openness «all»,
+-- members shared between clubs), and several stats are community-wide (tag
+-- shares, the ratio to the reference player, opponents).
+-- elo.BumpYearReviewVersion is the single helper to call; see ADR-40 for the
+-- write paths that must call it.
+-- ---------------------------------------------------------------------------
+CREATE TABLE year_review_cache_state (
+    id      BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    version BIGINT NOT NULL DEFAULT 0
+);
+-- Seeded at 2, where a database migrated one step at a time lands too: the
+-- payload's shape bumped the counter twice. The absolute value carries no
+-- meaning — a cached row is only ever compared against this same counter.
+INSERT INTO year_review_cache_state (id, version) VALUES (TRUE, 2);
+
+CREATE TABLE year_review_cache (
+    tenant_id   UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    player_id   UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+    year        INTEGER NOT NULL,
+    version     BIGINT NOT NULL,
+    payload     JSONB NOT NULL,
+    computed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, player_id, year)
+);
 
 -- ---------------------------------------------------------------------------
 -- Seed data (dev fixtures on top live in testdata/seed.sql).
@@ -863,7 +1030,7 @@ INSERT INTO clubs (id, name, icon, tenant_id) VALUES
     ('00000000-0000-0000-0000-000000000003', 'тбонк', 'tbonk', NULL);
 
 -- Authorized users (legacy_int_id preserves the pre-UUID JWT "sub" claim, ADR-08)
-INSERT INTO users (id, allow_editing, google_oauth_user_id, google_oauth_user_name, legacy_int_id) VALUES
+INSERT INTO users (id, allow_editing, auth_subject, name, legacy_int_id) VALUES
     ('00000000-0000-0000-0000-000000000001', true, '116214603310517670471', 'User 1', 1);
 
 -- Default Elo constants (effective from the beginning of time)
@@ -871,11 +1038,13 @@ INSERT INTO elo_settings (effective_date, elo_const_k, elo_const_d, starting_elo
                           starting_rating_default, starting_rating_game_arena)
 VALUES ('-infinity'::timestamp, 32, 400, 1000, 1, 0, 900);
 
--- Game tags (shared vocabulary; the Кланк! arena filter below references one).
+-- Game tags (shared vocabulary; the Кланк! arena filter below references one,
+-- and the year review is keyed on «Марс», ADR-40).
 INSERT INTO public.tags (id,"name") VALUES
 	 ('01a09d03-b49e-7799-ada3-6ffa44981686'::uuid,'Евро'),
 	 ('01a09d04-cff6-7ef1-be97-267e89b470b1'::uuid,'Взятки и избавление от карт'),
-	 ('01a09d04-e2a3-772c-97fa-59ac147df7be'::uuid,'Кланк');
+	 ('01a09d04-e2a3-772c-97fa-59ac147df7be'::uuid,'Кланк'),
+	 ('01a2941a-a20c-7d08-b408-7c6e7fbcfe23'::uuid,'Марс');
 
 -- ---------------------------------------------------------------------------
 -- Seeded arenas: the tenant's main arena, the Кланк! arena and the 2026
