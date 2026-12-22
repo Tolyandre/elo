@@ -20,7 +20,7 @@ export function NoEditPermissionAlert() {
         return (
             <Alert>
                 <AlertCircleIcon />
-                <AlertTitle>{name} — вход по доверенности, партии записывать нельзя</AlertTitle>
+                <AlertTitle>{name}</AlertTitle>
                 <AlertDescription>
                     Записывать партии могут только аккаунты с входом через Google и правом редактирования
                 </AlertDescription>

@@ -211,8 +211,7 @@ export default function AdminUsersPage() {
         description={
           <>
             Все открытые сеансы
-            {revokeTarget ? <> «{revokeTarget.name}»</> : null} будут завершены. Учётная запись
-            останется в журнале; снова войти можно будет только по новому QR-коду.
+            {revokeTarget ? <> «{revokeTarget.name}»</> : null} будут завершены. Снова войти можно будет по новому QR-коду.
           </>
         }
         confirmText="Завершить доступ"
