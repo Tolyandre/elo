@@ -354,12 +354,12 @@ function PendingMatchView({ clientId }: { clientId: Base58ID }) {
 
       <PendingMatchCard match={match} />
 
-      {canEdit && (
-        <Button variant="destructive" size="sm" disabled={isSyncing} onClick={() => setDeleteOpen(true)}>
-          <Trash2 />
-          Удалить
-        </Button>
-      )}
+      {/* Deleting needs no edit permission: the pending match is the user's own
+          local data, and without the permission it can never be sent. */}
+      <Button variant="destructive" size="sm" disabled={match.status === "syncing"} onClick={() => setDeleteOpen(true)}>
+        <Trash2 />
+        Удалить
+      </Button>
 
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
@@ -373,7 +373,7 @@ function PendingMatchView({ clientId }: { clientId: Base58ID }) {
             <Button variant="outline" onClick={() => setDeleteOpen(false)}>Отмена</Button>
             <Button
               variant="destructive"
-              disabled={isSyncing}
+              disabled={match.status === "syncing"}
               onClick={() => {
                 leavingRef.current = true;
                 deletePendingMatch(clientId);

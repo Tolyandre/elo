@@ -3,7 +3,7 @@
 // the value it overwrites.
 import { describe, expect, it } from "vitest";
 
-import { applyResolutions, mergeFields } from "../lib/offline/merge";
+import { applyResolutions, mergeFields, patchEqualsBase } from "../lib/offline/merge";
 
 const identity = (field: string) => `поле ${field}`;
 
@@ -92,5 +92,43 @@ describe("applyResolutions", () => {
         // applies the user's value over the fresh base.
         expect(patch).toEqual({ name: "B" });
         expect(base).toEqual({ name: "C" });
+    });
+});
+
+describe("patchEqualsBase", () => {
+    const base = {
+        game_id: "game1",
+        date: "2026-01-05T18:00:00.123456Z",
+        score: { p1: 10, p2: 20 },
+        camp_arena_ids: ["c1", "c2"],
+    };
+
+    it("is true when every patch field is the base value (score key order aside)", () => {
+        expect(patchEqualsBase(base, { ...base, score: { p2: 20, p1: 10 } })).toBe(true);
+    });
+
+    it("ignores base fields the patch leaves out (the calculator editor never sends the date)", () => {
+        expect(patchEqualsBase(base, { score: { p1: 10, p2: 20 } })).toBe(true);
+    });
+
+    it("is false on any changed field", () => {
+        expect(patchEqualsBase(base, { ...base, score: { p1: 15, p2: 20 } })).toBe(false);
+        expect(patchEqualsBase(base, { ...base, date: "2026-01-06T18:00:00Z" })).toBe(false);
+        expect(patchEqualsBase(base, { ...base, game_id: "game2" })).toBe(false);
+    });
+
+    it("compares id lists as sets — a reorder is not a change, a swap is", () => {
+        expect(patchEqualsBase(base, { ...base, camp_arena_ids: ["c2", "c1"] })).toBe(true);
+        expect(patchEqualsBase(base, { ...base, camp_arena_ids: ["c1", "c3"] })).toBe(false);
+        expect(patchEqualsBase(base, { ...base, camp_arena_ids: ["c1"] })).toBe(false);
+        const coop = { mode: "coop", player_ids: ["p1", "p2"], game_won: true };
+        expect(patchEqualsBase(coop, { ...coop, player_ids: ["p2", "p1"] })).toBe(true);
+    });
+
+    it("treats a patch key the base never held as a change", () => {
+        // The tournament checkbox is write-only server-side: untoggled, the
+        // form leaves it out of the comparison itself.
+        expect(patchEqualsBase(base, { ...base, skip_tournament_link: false })).toBe(false);
+        expect(patchEqualsBase({}, {})).toBe(true);
     });
 });

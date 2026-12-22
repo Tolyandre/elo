@@ -133,7 +133,7 @@ export default function GamesAdminPage() {
             <PendingEntityList
                 title="Не сохранённые игры"
                 items={pendingGames}
-                canEdit={canEdit}
+                canRename={canEdit}
                 onRename={updatePendingGame}
                 onDelete={deletePendingGame}
             />

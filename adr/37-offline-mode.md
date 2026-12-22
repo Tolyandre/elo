@@ -97,6 +97,21 @@ items `status: "conflict"` with display-ready details
 when ready. Resolving applies the chosen values and returns the item to
 `pending`.
 
+**Discarding is unconditional.** The queue is the user's own local data, so
+dropping an item — a queued create («Удалить»), a queued edit or delete
+(«Отказаться»), a conflicted one included — never depends on the sign-in
+state or the edit permission. Only what *prepares a send* needs both:
+editing or renaming a queued item, resolving a conflict, forcing a stale
+delete («удалить всё равно») and the manual sync. The split matters because
+every write route is editor-gated: without it a non-editor's queue could
+never drain — the sync probe skips the queue without the permission — and
+the items would sit behind the header badge for good. The one lock that
+remains is per item: something on the wire is left alone until the request
+settles (the engine already merges deletes over its snapshot, so everything
+else stays droppable mid-run). The entity view pages carry the same
+one-click «Отказаться» on their «Несохранённые изменения» card, where the
+user lands right after a save.
+
 ### Silent id adoption for duplicate names (players, games)
 
 `POST /players` and `POST /games` return 409 with `existing_id` when the
@@ -158,6 +173,21 @@ Two session rules keep the merge honest across re-edits:
   post-landing state and silently let the other user's values win. Frozen,
   the submit merge flags exactly the fields altered server-side since the
   user last observed the match — a conflict, online and offline alike.
+
+Two guards keep unsendable edits out of the queue in the first place:
+
+- **A signed-in user without the edit permission never queues a saved-match
+  edit.** The generic form opens read-only, as the calculator editor always
+  did — the server would refuse the write anyway. Recording a new match
+  stays open (it queues locally until it can be sent), and so does the
+  anonymous queue-then-login path.
+- **A save that changes nothing queues nothing.** The patch is compared
+  with the frozen base (`patchEqualsBase`; id lists as sets) and, when
+  equal, the entity's queued op is dropped instead — a re-edit that
+  reverted everything takes its earlier edit with it — and the form simply
+  returns to the view page. The tournament checkbox is write-only
+  server-side (no base value), so the form leaves an untouched one out of
+  the comparison itself.
 
 ### The match is a client-side entity
 
@@ -234,6 +264,8 @@ future offline ratings attempt; the entity-CRUD scope does not need it
 
 - All queue repair (rename, delete, retry, conflict resolution) lives on
   `/offline`; errored items no longer need to be hunted across admin pages.
+  Discarding is the one repair that needs no permission, and it is also one
+  click away on the entity view pages.
 - Providers stop refetching after sync to learn names; the replica is the
   name index.
 - The residual GET→PUT window after a client-side merge is milliseconds and

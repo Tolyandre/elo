@@ -71,6 +71,26 @@ export function applyResolutions(
     return { base: nextBase, patch: nextPatch };
 }
 
+/** Fields whose order carries no meaning — the server diffs them as sets. */
+const SET_FIELDS = new Set(["camp_arena_ids", "player_ids"]);
+
+/**
+ * True when an update patch leaves every field exactly as the base observed
+ * it: the form was saved without a change. Such an op has nothing to send —
+ * the forms queue nothing (and drop the entity's queued op, when a re-edit
+ * reverted everything). Id lists compare as sets, so a reorder alone is not a
+ * change; a patch key the base lacks always counts as one.
+ */
+export function patchEqualsBase(base: Record<string, unknown>, patch: Record<string, unknown>): boolean {
+    return Object.entries(patch).every(([field, value]) => {
+        const observed = base[field];
+        if (SET_FIELDS.has(field) && Array.isArray(value) && Array.isArray(observed)) {
+            return value.length === observed.length && value.every((v) => observed.some((o) => deepEqual(v, o)));
+        }
+        return deepEqual(value, observed);
+    });
+}
+
 export function stringifyValue(value: unknown): string {
     if (typeof value === "string") return value;
     return JSON.stringify(value) ?? "";

@@ -38,6 +38,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
+import { patchEqualsBase } from "@/lib/offline/merge";
 
 type Participant = {
     id: Base58ID;
@@ -78,7 +79,8 @@ export function MatchForm({
 }) {
     const { loading } = usePlayers();
     const { games } = useGames();
-    const { pendingGames, offline, isSyncing, submitMatch, updatePendingMatch, queueMatchUpdate, syncNow } = useOffline();
+    const me = useMe();
+    const { pendingGames, offline, isSyncing, submitMatch, updatePendingMatch, queueMatchUpdate, deleteOp, syncNow } = useOffline();
     // The shared resolver (ADR-37): pending → live list → replica → Unknown.
     const { resolvePlayer } = useNameResolver();
     const isEdit = !!editPending || !!editSaved;
@@ -86,6 +88,12 @@ export function MatchForm({
     // could remove/rewrite this very match mid-flight. Creating and editing saved
     // matches are unaffected.
     const syncBlocked = !!editPending && isSyncing;
+    // A signed-in user without the edit permission cannot change a saved match:
+    // every write route is editor-gated, so the queued edit would only sit in
+    // the offline queue and never land. The form opens read-only, as the
+    // calculator editor does. Recording a match stays open — it queues locally
+    // until it can be sent — and so does the anonymous queue-then-login path.
+    const readOnly = !!editSaved && !me.loading && !!me.id && !me.canEdit;
 
     // The whole form draft is persisted per target (a brand-new match, an offline
     // pending match, or a saved match), so a refresh keeps in-progress edits and
@@ -353,7 +361,9 @@ export function MatchForm({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (submitting || submittedRef.current) return;
+        // The submit control is not rendered while read-only; a programmatic
+        // submit must not queue either.
+        if (readOnly || submitting || submittedRef.current) return;
         if (!selectedGameId) return;
         if (participants.length === 0) return;
         // Проверка ошибок
@@ -408,21 +418,35 @@ export function MatchForm({
                     return;
                 }
                 // The base was frozen when the session opened (see
-                // sessionBase); the patch is the complete desired set from
-                // the form.
-                queueMatchUpdate(editSaved.id, tenant.id, sessionBase ?? {}, {
+                // sessionBase); the patch is the complete desired set from the
+                // form.
+                const fields = {
                     game_id: selectedGameId,
                     date: unchangedEditDateISO(editDate, originalDateISO) ?? new Date(editDate).toISOString(),
                     ...(coopMode
                         ? { ...coopFields, camp_arena_ids: [] as Base58ID[] }
-                        : {
-                              score,
-                              camp_arena_ids: campIdsToSubmit(),
-                              // The desired tournament-link state (ADR-26, revised):
-                              // omitted when the checkbox is not offered at all.
-                              ...(tournamentVisible ? { skip_tournament_link: !tournamentChecked } : {}),
-                          }),
-                });
+                        : { score, camp_arena_ids: campIdsToSubmit() }),
+                };
+                // The desired tournament-link state (ADR-26, revised): omitted
+                // when the checkbox is not offered at all.
+                const patch = tournamentVisible && !coopMode
+                    ? { ...fields, skip_tournament_link: !tournamentChecked }
+                    : fields;
+                // Saved without a change: nothing to send, so nothing is
+                // queued — a queued edit of this match (a re-edit that
+                // reverted everything) goes with it. The tournament checkbox
+                // is write-only server-side, so the base holds no value to
+                // compare against: the form alone knows whether it was
+                // toggled, and leaves an untouched one out of the comparison.
+                const tournamentUntouched = !tournamentVisible || coopMode || tournamentChecked === (editSaved.tournament != null);
+                if (patchEqualsBase(sessionBase ?? {}, tournamentUntouched ? fields : patch)) {
+                    deleteOp(editSaved.id);
+                    clearDraft();
+                    toast.success("Изменений нет");
+                    router.push(`/matches/view?id=${editSaved.id}&tenant=${tenant.id}`);
+                    return;
+                }
+                queueMatchUpdate(editSaved.id, tenant.id, sessionBase ?? {}, patch);
                 if (!offline) syncNow();
                 clearDraft();
                 
@@ -493,203 +517,210 @@ export function MatchForm({
     if (loading && !offline) return <LoadingRows />;
 
     return (
-        <form onSubmit={handleSubmit} className="space-y-6">
-            {offline && (editSaved ? (
-                <Alert>
-                    <CloudOff />
-                    <AlertTitle>Офлайн — правка сохранится на устройстве</AlertTitle>
-                </Alert>
-            ) : (
-                <Alert>
-                    <CloudOff />
-                    <AlertTitle>Офлайн — партия сохранится на устройстве</AlertTitle>
-                </Alert>
-            ))}
-            {isEdit && (
-                <div>
-                    <label className="block font-semibold mb-2" htmlFor="matchDate">
-                        Дата и время:
-                    </label>
-                    <Input
-                        id="matchDate"
-                        type="datetime-local"
-                        value={editDate}
-                        onChange={(e) => setEditDate(e.target.value)}
-                        required
-                    />
-                </div>
-            )}
-            <div>
-                <label className="block font-semibold mb-2" htmlFor="gameName">
-                    Название игры:
-                </label>
-                <GameCombobox value={selectedGameId} onChange={setSelectedGameId} />
-            </div>
-            {hasModeChoice(selectedGameMode) && (
-                <div className="flex items-center justify-between">
-                    <Label htmlFor="match-mode">Соло или кооператив</Label>
-                    <Switch
-                        id="match-mode"
-                        checked={coopMode}
-                        onCheckedChange={(v) => setModeChoice(v ? "coop" : "competitive")}
-                    />
-                </div>
-            )}
-            {!coopMode && (
-                <>
-                    <CampCheckboxes
-                        active={activeCampsForDate}
-                        checked={checkedCampIds}
-                        onToggle={toggleCamp}
-                    />
-                    {tournamentVisible && (
-                        <div>
-                            <h2 className="font-semibold mb-2">Турнир:</h2>
-                            <label className="flex items-center gap-2 cursor-pointer">
-                                <Input
-                                    type="checkbox"
-                                    className="h-4 w-4 p-0"
-                                    checked={tournamentChecked}
-                                    onChange={(e) => setTournamentChecked(e.target.checked)}
-                                />
-                                <span>
-                                    {tournamentNames.length > 0
-                                        ? `Засчитать в турнир: ${tournamentNames.join(", ")}`
-                                        : "Засчитать в турнир (если подходит под стол)"}
-                                </span>
-                            </label>
-                        </div>
-                    )}
-                </>
-            )}
-            <div>
-                <h2 className="font-semibold mb-2">Участники:</h2>
-                <PlayerMultiSelect
-                    value={participants.map(p => p.id)}
-                    onChange={handlePlayersChange}
-                    activeCampIds={coopMode ? [] : checkedCampIds}
-                    allowedPlayerIds={!isEdit && tenant?.arena_membership_mode === "members_only" && membershipKnown ? [...memberIds] : undefined}
-                />
-                {membershipIssue && (
-                    <p className="text-xs text-destructive mt-2">{membershipIssue}</p>
-                )}
-
-            </div>
-            {participants.length > 0 && (coopMode ? (
-                <div className="flex flex-col gap-2">
-                    <h2 className="font-semibold mb-2">Игровой счёт:</h2>
-                    <div className="flex items-center gap-2">
-                        <Label htmlFor="game-score" className="sr-only">Игровой счёт</Label>
+        <form onSubmit={handleSubmit}>
+            {/* One attribute makes every control read-only, the pickers' trigger
+                buttons included. min-w-0: a fieldset's default min-content floor
+                would let wide rows scroll sideways on phones. */}
+            <fieldset disabled={readOnly} className="min-w-0 space-y-6">
+                {offline && (editSaved ? (
+                    <Alert>
+                        <CloudOff />
+                        <AlertTitle>Офлайн — правка сохранится на устройстве</AlertTitle>
+                    </Alert>
+                ) : (
+                    <Alert>
+                        <CloudOff />
+                        <AlertTitle>Офлайн — партия сохранится на устройстве</AlertTitle>
+                    </Alert>
+                ))}
+                {isEdit && (
+                    <div>
+                        <label className="block font-semibold mb-2" htmlFor="matchDate">
+                            Дата и время:
+                        </label>
                         <Input
-                            id="game-score"
-                            type="text"
-                            inputMode="numeric"
-                            value={gameScore}
-                            onChange={(e) => {
-                                setGameScore(e.target.value);
-                                setGameScoreError(!isNumber(e.target.value));
-                            }}
-                            aria-invalid={gameScoreError || undefined}
-                            className="w-24"
+                            id="matchDate"
+                            type="datetime-local"
+                            value={editDate}
+                            onChange={(e) => setEditDate(e.target.value)}
                             required
                         />
-                        <span>очков</span>
                     </div>
-                    {gameScoreError && (
-                        <span className="text-destructive text-xs">Некорректный формат числа</span>
-                    )}
-                    <div className="flex gap-2">
-                        <button
-                            type="button"
-                            onClick={() => { setGameWon(true); setGameWonError(false); }}
-                            aria-pressed={gameWon === true}
-                            className={cn(
-                                "w-28 rounded-md border px-3 py-1.5 text-sm text-center transition-colors",
-                                gameWon === true
-                                    ? "border-success bg-success text-primary-foreground"
-                                    : "border-border bg-transparent text-muted-foreground hover:bg-accent",
-                            )}
-                        >
-                            Победа
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => { setGameWon(false); setGameWonError(false); }}
-                            aria-pressed={gameWon === false}
-                            className={cn(
-                                "w-28 rounded-md border px-3 py-1.5 text-sm text-center transition-colors",
-                                gameWon === false
-                                    ? "border-destructive bg-destructive text-primary-foreground"
-                                    : "border-border bg-transparent text-muted-foreground hover:bg-accent",
-                            )}
-                        >
-                            Поражение
-                        </button>
-                    </div>
-                    {gameWonError && (
-                        <span className="text-destructive text-xs">Выберите: победа или поражение</span>
-                    )}
-                </div>
-            ) : (
-                <div>
-                    <h2 className="font-semibold mb-2">Укажите очки для каждого:</h2>
-                    <div className="grid grid-cols-1 gap-2">
-                        {participants.map((p) => (
-                            <div key={p.id} className="flex flex-col gap-1">
-                                <div className="flex items-center gap-2">
-                                    <span className="w-40 flex items-center gap-1 min-w-0">
-                                        <ClubIcons playerId={p.id} />
-                                        <span className="truncate">{participantName(p)}</span>
-                                    </span>
-                                    <Input
-                                        type="text"
-                                        inputMode="numeric"
-                                        value={p.points}
-                                        onChange={(e) =>
-                                            handlePointsChange(p.id, e.target.value)
-                                        }
-                                        aria-invalid={errors[p.id] || undefined}
-                                        className="w-20"
-                                        required
-                                    />
-                                    <span>очков</span>
-                                </div>
-                                {errors[p.id] && (
-                                    <span className="text-destructive text-xs">Некорректный формат числа</span>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            ))}
-            {bottomErrorMessage && (
-                <div className="text-destructive text-sm">{bottomErrorMessage}</div>
-            )}
-            <Button
-                type="submit"
-                disabled={participants.length === 0 || !selectedGameId || submitting || syncBlocked || membershipIssue !== null}
-                aria-busy={submitting}
-            >
-                {submitting ? (
-                    <>
-                        <svg className="animate-spin h-4 w-4 mr-2 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
-                        </svg>
-                        Сохранение...
-                    </>
-                ) : (
-                    isEdit ? 'Сохранить изменения' : offline ? 'Сохранить офлайн' : 'Сохранить результат'
                 )}
-            </Button>
-            {syncBlocked && (
-                <div className="text-muted-foreground text-sm">Идёт синхронизация — подождите…</div>
-            )}
-            {success && (
-                <div className="text-success font-semibold mt-2">
-                    Партия добавлена! Перенаправление...
+                <div>
+                    <label className="block font-semibold mb-2" htmlFor="gameName">
+                        Название игры:
+                    </label>
+                    <GameCombobox value={selectedGameId} onChange={setSelectedGameId} />
                 </div>
-            )}
+                {hasModeChoice(selectedGameMode) && (
+                    <div className="flex items-center justify-between">
+                        <Label htmlFor="match-mode">Соло или кооператив</Label>
+                        <Switch
+                            id="match-mode"
+                            checked={coopMode}
+                            onCheckedChange={(v) => setModeChoice(v ? "coop" : "competitive")}
+                        />
+                    </div>
+                )}
+                {!coopMode && (
+                    <>
+                        <CampCheckboxes
+                            active={activeCampsForDate}
+                            checked={checkedCampIds}
+                            onToggle={toggleCamp}
+                        />
+                        {tournamentVisible && (
+                            <div>
+                                <h2 className="font-semibold mb-2">Турнир:</h2>
+                                <label className="flex items-center gap-2 cursor-pointer">
+                                    <Input
+                                        type="checkbox"
+                                        className="h-4 w-4 p-0"
+                                        checked={tournamentChecked}
+                                        onChange={(e) => setTournamentChecked(e.target.checked)}
+                                    />
+                                    <span>
+                                        {tournamentNames.length > 0
+                                            ? `Засчитать в турнир: ${tournamentNames.join(", ")}`
+                                            : "Засчитать в турнир (если подходит под стол)"}
+                                    </span>
+                                </label>
+                            </div>
+                        )}
+                    </>
+                )}
+                <div>
+                    <h2 className="font-semibold mb-2">Участники:</h2>
+                    <PlayerMultiSelect
+                        value={participants.map(p => p.id)}
+                        onChange={handlePlayersChange}
+                        activeCampIds={coopMode ? [] : checkedCampIds}
+                        allowedPlayerIds={!isEdit && tenant?.arena_membership_mode === "members_only" && membershipKnown ? [...memberIds] : undefined}
+                    />
+                    {membershipIssue && (
+                        <p className="text-xs text-destructive mt-2">{membershipIssue}</p>
+                    )}
+
+                </div>
+                {participants.length > 0 && (coopMode ? (
+                    <div className="flex flex-col gap-2">
+                        <h2 className="font-semibold mb-2">Игровой счёт:</h2>
+                        <div className="flex items-center gap-2">
+                            <Label htmlFor="game-score" className="sr-only">Игровой счёт</Label>
+                            <Input
+                                id="game-score"
+                                type="text"
+                                inputMode="numeric"
+                                value={gameScore}
+                                onChange={(e) => {
+                                    setGameScore(e.target.value);
+                                    setGameScoreError(!isNumber(e.target.value));
+                                }}
+                                aria-invalid={gameScoreError || undefined}
+                                className="w-24"
+                                required
+                            />
+                            <span>очков</span>
+                        </div>
+                        {gameScoreError && (
+                            <span className="text-destructive text-xs">Некорректный формат числа</span>
+                        )}
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                onClick={() => { setGameWon(true); setGameWonError(false); }}
+                                aria-pressed={gameWon === true}
+                                className={cn(
+                                    "w-28 rounded-md border px-3 py-1.5 text-sm text-center transition-colors",
+                                    gameWon === true
+                                        ? "border-success bg-success text-primary-foreground"
+                                        : "border-border bg-transparent text-muted-foreground hover:bg-accent",
+                                )}
+                            >
+                                Победа
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => { setGameWon(false); setGameWonError(false); }}
+                                aria-pressed={gameWon === false}
+                                className={cn(
+                                    "w-28 rounded-md border px-3 py-1.5 text-sm text-center transition-colors",
+                                    gameWon === false
+                                        ? "border-destructive bg-destructive text-primary-foreground"
+                                        : "border-border bg-transparent text-muted-foreground hover:bg-accent",
+                                )}
+                            >
+                                Поражение
+                            </button>
+                        </div>
+                        {gameWonError && (
+                            <span className="text-destructive text-xs">Выберите: победа или поражение</span>
+                        )}
+                    </div>
+                ) : (
+                    <div>
+                        <h2 className="font-semibold mb-2">Укажите очки для каждого:</h2>
+                        <div className="grid grid-cols-1 gap-2">
+                            {participants.map((p) => (
+                                <div key={p.id} className="flex flex-col gap-1">
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-40 flex items-center gap-1 min-w-0">
+                                            <ClubIcons playerId={p.id} />
+                                            <span className="truncate">{participantName(p)}</span>
+                                        </span>
+                                        <Input
+                                            type="text"
+                                            inputMode="numeric"
+                                            value={p.points}
+                                            onChange={(e) =>
+                                                handlePointsChange(p.id, e.target.value)
+                                            }
+                                            aria-invalid={errors[p.id] || undefined}
+                                            className="w-20"
+                                            required
+                                        />
+                                        <span>очков</span>
+                                    </div>
+                                    {errors[p.id] && (
+                                        <span className="text-destructive text-xs">Некорректный формат числа</span>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                ))}
+                {bottomErrorMessage && (
+                    <div className="text-destructive text-sm">{bottomErrorMessage}</div>
+                )}
+                {!readOnly && (
+                    <Button
+                        type="submit"
+                        disabled={participants.length === 0 || !selectedGameId || submitting || syncBlocked || membershipIssue !== null}
+                        aria-busy={submitting}
+                    >
+                        {submitting ? (
+                            <>
+                                <svg className="animate-spin h-4 w-4 mr-2 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                                </svg>
+                                Сохранение...
+                            </>
+                        ) : (
+                            isEdit ? 'Сохранить изменения' : offline ? 'Сохранить офлайн' : 'Сохранить результат'
+                        )}
+                    </Button>
+                )}
+                {syncBlocked && (
+                    <div className="text-muted-foreground text-sm">Идёт синхронизация — подождите…</div>
+                )}
+                {success && (
+                    <div className="text-success font-semibold mt-2">
+                        Партия добавлена! Перенаправление...
+                    </div>
+                )}
+            </fieldset>
         </form>
     );
 }

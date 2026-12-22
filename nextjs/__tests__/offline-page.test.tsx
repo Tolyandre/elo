@@ -149,6 +149,11 @@ function buttonByText(text: string): HTMLButtonElement | null {
     return [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) ?? null;
 }
 
+/** Every button whose whole label is `text` (several items share a label). */
+function buttonsByText(text: string): HTMLButtonElement[] {
+    return [...container.querySelectorAll("button")].filter((b) => b.textContent?.trim() === text);
+}
+
 function dialogButtonByText(text: string): HTMLButtonElement | null {
     return (
         ([...document.querySelectorAll('[role="dialog"] button')].find(
@@ -330,7 +335,7 @@ describe("OfflineQueuePage", () => {
         expect(container.textContent).not.toContain("Несохранённые игроки");
     });
 
-    it("disables actions and shows notices for non-editors", async () => {
+    it("disables send-side actions and shows notices for non-editors", async () => {
         state.isAuthenticated = false;
         state.pendingMatches = [match()];
         mount();
@@ -339,6 +344,79 @@ describe("OfflineQueuePage", () => {
         expect(container.textContent).toContain("авторизоваться");
         expect(container.querySelector('a[href="/matches/edit?id=m1"]')).toBeNull();
         expect(buttonByText("Сохранить на сервере")).toBeNull();
+    });
+
+    // The queue is the user's own local data: dropping an item never needs the
+    // sign-in state or the edit permission — every write route is
+    // editor-gated, so without that a queued item could never leave otherwise.
+
+    it("lets an anonymous user delete their queued match", async () => {
+        state.isAuthenticated = false;
+        state.pendingMatches = [match()];
+        mount();
+        await flush();
+
+        const discard = buttonsByText("Удалить")[0];
+        expect(discard.disabled).toBe(false);
+        act(() => discard.click());
+        act(() => dialogButtonByText("Удалить")!.click());
+        await flush();
+
+        expect(state.deletePendingMatch).toHaveBeenCalledWith("m1");
+    });
+
+    it("lets a signed-in non-editor give up an edit the server refused", async () => {
+        state.canEdit = false;
+        state.ops = [op({ status: "error", error: "You are not authorized to perform this action" })];
+        mount();
+        await flush();
+
+        expect(container.textContent).toContain("У вас нет прав для отправки записей на сервер");
+        expect(container.textContent).toContain("их можно удалить");
+        expect(buttonByText("Сохранить на сервере")).toBeNull();
+
+        const discard = buttonsByText("Отказаться")[0];
+        expect(discard.disabled).toBe(false);
+        act(() => discard.click());
+        expect(state.deleteOp).toHaveBeenCalledWith("sm1");
+    });
+
+    it("lets a non-editor give up a queued delete; rename of a queued player stays gated", async () => {
+        state.canEdit = false;
+        state.pendingPlayers = [player()];
+        state.ops = [
+            op({ entityId: "g9" as Base58ID, kind: "game", op: "delete", patch: undefined, base: { name: "Шахматы" } }),
+        ];
+        mount();
+        await flush();
+
+        expect(buttonsByText("Переименовать").every((b) => b.disabled)).toBe(true);
+
+        act(() => buttonsByText("Отказаться")[0].click());
+        expect(state.deleteOp).toHaveBeenCalledWith("g9");
+
+        // Players and games delete through the list's confirm dialog.
+        act(() => buttonsByText("Удалить")[0].click());
+        act(() => dialogButtonByText("Удалить")!.click());
+        expect(state.deletePendingPlayer).toHaveBeenCalledWith("pl1");
+    });
+
+    it("locks discard only for the item on the wire, not for the whole queue", async () => {
+        state.conn = { ...state.conn, isSyncing: true };
+        state.ops = [op({ status: "syncing" }), op({ entityId: "sm2" as Base58ID })];
+        state.pendingMatches = [match(), match({ clientId: "m2" as Base58ID, status: "syncing" })];
+        mount();
+        await flush();
+
+        // The op in flight carries no action; the waiting one is droppable.
+        const discardOps = buttonsByText("Отказаться");
+        expect(discardOps).toHaveLength(1);
+        expect(discardOps[0].disabled).toBe(false);
+
+        const discardMatches = buttonsByText("Удалить");
+        expect(discardMatches).toHaveLength(2);
+        expect(discardMatches[0].disabled).toBe(false);
+        expect(discardMatches[1].disabled).toBe(true);
     });
 
     it("shows the connectivity wording for a slow connection", async () => {
@@ -433,5 +511,75 @@ describe("OfflineQueuePage", () => {
         const keepMine = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Оставить моё"));
         act(() => keepMine!.click());
         expect(state.resolveOpConflict).toHaveBeenCalledWith("sm1", { date: "2026-01-06T19:00:00Z" });
+    });
+
+    // A conflicted item used to offer resolution only — no way to give up on
+    // it, for anyone. Every kind now carries its discard.
+    it("lets an editor give up a conflicted update op without resolving it", async () => {
+        state.ops = [op({ status: "conflict", conflict: [{ field: "date", label: "Дата", ours: "a", theirs: "b" }] })];
+        mount();
+        await flush();
+
+        const discard = buttonsByText("Отказаться")[0];
+        expect(discard).not.toBeUndefined();
+        act(() => discard.click());
+        expect(state.resolveOpConflict).not.toHaveBeenCalled();
+        expect(state.deleteOp).toHaveBeenCalledWith("sm1");
+    });
+
+    it("lets a non-editor delete a conflicted queued match; resolving it stays gated", async () => {
+        state.canEdit = false;
+        state.pendingMatches = [match({ status: "conflict", conflict: [{ field: "date", label: "Дата", ours: "a", theirs: "b" }] })];
+        mount();
+        await flush();
+
+        expect(buttonByText("Оставить моё")!.disabled).toBe(true);
+
+        act(() => buttonsByText("Удалить")[0].click());
+        act(() => dialogButtonByText("Удалить")!.click());
+        await flush();
+
+        expect(state.resolvePendingConflict).not.toHaveBeenCalled();
+        expect(state.deletePendingMatch).toHaveBeenCalledWith("m1");
+    });
+
+    it("lets a non-editor delete a conflicted queued player through the confirm dialog", async () => {
+        state.canEdit = false;
+        state.pendingPlayers = [
+            player({ status: "conflict", conflict: [{ field: "name", label: "Имя", ours: "Вася", theirs: "Василий" }] }),
+        ];
+        mount();
+        await flush();
+
+        // Conflicted items stay in the Конфликты section, out of the regular list.
+        expect(container.textContent).toContain("Конфликты");
+        expect(container.textContent).not.toContain("Несохранённые игроки");
+        expect(buttonByText("Переименовать")!.disabled).toBe(true);
+
+        act(() => buttonsByText("Удалить")[0].click());
+        act(() => dialogButtonByText("Удалить")!.click());
+        expect(state.deletePendingPlayer).toHaveBeenCalledWith("pl1");
+    });
+
+    it("a conflicted delete: cancelling it is unconditional, forcing it is not", async () => {
+        state.canEdit = false;
+        state.ops = [
+            op({
+                entityId: "g9" as Base58ID,
+                kind: "game",
+                op: "delete",
+                patch: undefined,
+                base: { name: "Шахматы" },
+                status: "conflict",
+                conflict: [{ field: "name", label: "Название", ours: "Шахматы", theirs: "Шахматы (изд. 2)" }],
+            }),
+        ];
+        mount();
+        await flush();
+
+        expect(buttonByText("Удалить всё равно")!.disabled).toBe(true);
+        act(() => buttonByText("Отменить удаление")!.click());
+        expect(state.resolveOpConflict).not.toHaveBeenCalled();
+        expect(state.deleteOp).toHaveBeenCalledWith("g9");
     });
 });

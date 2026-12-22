@@ -160,7 +160,7 @@ export default function PlayersAdminPage() {
             <PendingEntityList
                 title="Не сохранённые игроки"
                 items={pendingPlayers}
-                canEdit={canEdit}
+                canRename={canEdit}
                 onRename={updatePendingPlayer}
                 onDelete={deletePendingPlayer}
             />

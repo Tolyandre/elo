@@ -60,6 +60,7 @@ Entity ids are a branded `Base58ID` (`lib/id.ts`: `newId`/`encodeId`/`toBase58ID
 - **Item ids are final server ids** (client-minted UUIDv7 → Base58) — nothing rewrites them; the server upserts on id.
 - **Names resolve through the shared `useNameResolver`** (pending → ops → live lists → Dexie replica → fallback) — never from a single list inline.
 - **Offline view/edit of saved matches reads the `matchDocs` mirror**, written through per opened match; a never-mirrored match stays online-only.
+- **Discarding a queued item needs no permission:** the queue is the user's own local data, so «Удалить» / «Отказаться» stay available to anonymous users and non-editors (every write route is editor-gated — their queue could never drain otherwise). Only what prepares a send — editing/renaming an item, resolving a conflict, the sync — is gated on `canEdit`. An item on the wire is the sole lock, per item.
 - **Every browser-storage key goes through the `deploymentKey` helper** (`lib/deployment.ts`) or the shared storage hooks — IndexedDB, local/session storage and runtime caches are namespaced per deployment (`NEXT_PUBLIC_DEPLOYMENT_NAMESPACE`).
 - The sync engine (`lib/offline/sync.ts`) is pure and DI'd, vitest-covered; the provider is `app/offline/OfflineContext.tsx`. Its HTTP transport — the engine's create calls and the op replay's reads and writes — is the `app/api/offline.ts` slice (`offlineSyncApi`, `offlineOpsApi`), written against the engine's `{ ok, status, message }` contract rather than throwing.
 

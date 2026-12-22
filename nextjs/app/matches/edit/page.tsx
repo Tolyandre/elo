@@ -13,6 +13,7 @@ import { useOffline } from "../../offline/OfflineContext";
 import { useMe } from "@/app/meContext";
 import { Match, getMatchByIdPromise } from "../../api";
 import { matchEditInputs } from "@/lib/offline/match-entity";
+import { patchEqualsBase } from "@/lib/offline/merge";
 import { readMatchDoc, writeMatchDoc } from "@/lib/offline/db";
 import { useOpNameHelpers } from "@/hooks/useOpNameHelpers";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -37,7 +38,7 @@ export default function MatchEditPage() {
 
 function MatchEditPageWrapped() {
     const router = useRouter();
-    const { pendingMatches, ready, updatePendingMatch, offline, syncNow, queueMatchUpdate, ops } = useOffline();
+    const { pendingMatches, ready, updatePendingMatch, offline, syncNow, queueMatchUpdate, deleteOp, ops } = useOffline();
     const { matches, loading: matchesLoading } = useMatches();
     const me = useMe();
     // The edit belongs to a community (ADR-36): reads scope the settlement
@@ -184,7 +185,9 @@ function MatchEditPageWrapped() {
                 storage={(editPending.calculatorData ?? {}) as Record<string, unknown>}
                 readOnly={!me.canEdit}
                 onSaved={() => router.push(`/matches/view?id=${editPending.clientId}&tenant=${tenantId}`)}
-                save={(state, adapter) =>
+                // A queued create is local until it syncs — rewriting it with
+                // the same state is harmless, so this path always saves.
+                save={(state, adapter) => {
                     updatePendingMatch(editPending.clientId, {
                         gameId: editPending.gameId,
                         score: adapter.scoreFromState(state),
@@ -192,8 +195,9 @@ function MatchEditPageWrapped() {
                         campArenaIds: editPending.campArenaIds ?? [],
                         calculatorKind: kind,
                         calculatorData: adapter.toStorage(state),
-                    })
-                }
+                    });
+                    return "queued";
+                }}
             />
         );
     }
@@ -237,7 +241,7 @@ function MatchEditPageWrapped() {
                     // never edits the date: the base keeps the raw server
                     // string verbatim (µs precision) and the patch omits it.
                     // The base was frozen when the session opened (calcBase).
-                    queueMatchUpdate(editSavedView.id, tenantId, calcBase ?? {
+                    const base = calcBase ?? {
                         game_id: server.game_id,
                         date: server.dateISO ?? (server.date ? server.date.toISOString() : ""),
                         score: Object.fromEntries(
@@ -246,12 +250,22 @@ function MatchEditPageWrapped() {
                         camp_arena_ids: server.camps.map((c) => c.id),
                         calculator_kind: server.calculator_kind,
                         calculator_data: server.calculator_data ?? null,
-                    }, {
+                    };
+                    const patch = {
                         calculator_kind: kind,
                         calculator_data: adapter.toStorage(state),
                         score: adapter.scoreFromState(state),
-                    });
+                    };
+                    // Saved without a change: nothing to send, so nothing is
+                    // queued — a queued edit of this match (a re-edit that
+                    // reverted everything) goes with it.
+                    if (patchEqualsBase(base, patch)) {
+                        deleteOp(editSavedView.id);
+                        return "unchanged";
+                    }
+                    queueMatchUpdate(editSavedView.id, tenantId, base, patch);
                     if (!offline) syncNow();
+                    return "queued";
                 }}
             />
         );
@@ -303,6 +317,9 @@ function MatchEditPageWrapped() {
     );
 }
 
+/** What a save did: "queued" an edit, or found the state equal to the base and queued nothing. */
+type SaveOutcome = "queued" | "unchanged";
+
 // CalculatorEdit renders the calculator editor shared by the saved-match and
 // offline-pending dispatches above. The rendering is identical for both; only
 // the persist call differs, which the caller supplies as `save`. The calculator
@@ -319,7 +336,7 @@ function CalculatorEdit({
     kind: string;
     storage: Record<string, unknown>;
     readOnly: boolean;
-    save: (state: CalculatorState, adapter: CalculatorAdapter) => Promise<void> | void;
+    save: (state: CalculatorState, adapter: CalculatorAdapter) => Promise<SaveOutcome> | SaveOutcome;
     onSaved: () => void;
 }) {
     const adapter = getCalculator(kind);
@@ -330,8 +347,8 @@ function CalculatorEdit({
         if (!adapter || state === null) return;
         setSaving(true);
         try {
-            await save(state, adapter);
-            toast.success("Партия обновлена");
+            const outcome = await save(state, adapter);
+            toast.success(outcome === "unchanged" ? "Изменений нет" : "Партия обновлена");
             onSaved();
         } catch (err) {
             toast.error(err instanceof Error ? err.message : String(err));

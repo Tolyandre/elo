@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Base58ID } from "@/lib/id";
 import { useOffline } from "../offline/OfflineContext";
@@ -42,12 +42,30 @@ import {
  * sync status, the sync errors, and field-level conflict resolution. Reached
  * through the header's crossed-cloud indicator; sync never opens merge
  * dialogs mid-UX — conflicted items wait here for a deliberate decision.
+ *
+ * Two capabilities, deliberately apart. Dropping a queued item never depends
+ * on the sign-in state or the edit permission: the queue is the user's own
+ * local data, and an item that cannot be sent must always be droppable —
+ * every write route is editor-gated, so a non-editor's queue could never
+ * drain otherwise. Only what prepares a send — editing or renaming an item,
+ * resolving a conflict, the manual sync — needs both. An item in flight is
+ * the one thing neither side touches (the engine locks per item, not per
+ * queue).
  */
 export default function OfflineQueuePage() {
     return (
         <Suspense>
             <OfflineQueuePageWrapped />
         </Suspense>
+    );
+}
+
+/** Drops the user's own queued change. Never permission-gated — see the page comment. */
+function DiscardButton({ children, onClick, disabled }: { children: ReactNode; onClick: () => void; disabled?: boolean }) {
+    return (
+        <Button variant="destructive" size="xs" disabled={disabled} onClick={onClick}>
+            {children}
+        </Button>
     );
 }
 
@@ -80,6 +98,8 @@ function OfflineQueuePageWrapped() {
     const { isAuthenticated, canEdit, loading: meLoading } = useMe();
 
     const [deleteMatchId, setDeleteMatchId] = useState<Base58ID | null>(null);
+    // The match behind the confirm dialog — undefined once it synced away.
+    const deleteMatch = pendingMatches.find((m) => m.clientId === deleteMatchId);
 
     // Same signals the header indicator uses (ADR-16): crossed cloud when
     // offline or when reads come from the cache between pings.
@@ -99,8 +119,13 @@ function OfflineQueuePageWrapped() {
     // Conflicted items render in the Конфликты section with their resolution
     // panels; the regular lists show only the rest.
     const plainMatches = pendingMatches.filter((m) => m.status !== "conflict");
+    const plainPlayers = pendingPlayers.filter((p) => p.status !== "conflict");
+    const plainGames = pendingGames.filter((g) => g.status !== "conflict");
 
-    const canMutate = isAuthenticated && canEdit;
+    // The sign-in plus the edit permission: what prepares a send. Discarding
+    // is unconditional (the page comment).
+    const canSend = isAuthenticated && canEdit;
+    const resolveDisabled = isSyncing || !canSend;
 
     const opTitle = (op: (typeof ops)[number]): string => {
         // A human name from the queued fields (a game's display name derives
@@ -127,7 +152,7 @@ function OfflineQueuePageWrapped() {
                 title="Офлайн-очередь"
                 icon={<CloudOff className="h-6 w-6 shrink-0" />}
                 action={
-                    !offline && pendingCount > 0 && canMutate ? (
+                    !offline && pendingCount > 0 && canSend ? (
                         <Button size="sm" onClick={syncNow} disabled={isSyncing}>
                             {isSyncing ? "Сохранение..." : "Сохранить на сервере"}
                         </Button>
@@ -187,7 +212,10 @@ function OfflineQueuePageWrapped() {
                         </div>
                     )}
                     {!meLoading && isAuthenticated && !canEdit && (
-                        <p className="text-sm mb-4">У вас нет прав для отправки записей на сервер.</p>
+                        <p className="text-sm mb-4">
+                            У вас нет прав для отправки записей на сервер. Они хранятся только на этом
+                            устройстве, и их можно удалить.
+                        </p>
                     )}
 
                     {hasConflicts && (
@@ -197,51 +225,69 @@ function OfflineQueuePageWrapped() {
                                 <AlertTriangle className="h-4 w-4" />
                                 <AlertDescription>
                                     Эти записи были изменены и на этом устройстве, и на сервере. Выберите
-                                    значение для каждого поля — запись отправится после разрешения.
+                                    значение для каждого поля — запись отправится после разрешения, — либо
+                                    откажитесь от изменения.
                                 </AlertDescription>
                             </Alert>
                             {conflictMatches.map((m) => (
                                 <div key={m.clientId} className="mb-3">
-                                    <PendingMatchCard match={m} clickable />
+                                    <PendingMatchCard
+                                        match={m}
+                                        clickable
+                                        actions={
+                                            <DiscardButton onClick={() => setDeleteMatchId(m.clientId)}>
+                                                <Trash2 />
+                                                Удалить
+                                            </DiscardButton>
+                                        }
+                                    />
                                     <ConflictPanel
                                         fields={m.conflict ?? []}
-                                        disabled={isSyncing || !canMutate}
+                                        disabled={resolveDisabled}
                                         onResolve={(resolutions) =>
                                             resolvePendingConflict("match", m.clientId, resolutions)
                                         }
                                     />
                                 </div>
                             ))}
-                            {conflictPlayers.map((p) => (
-                                <div key={p.clientId} className="mb-3 border border-dashed rounded p-3">
-                                    <div className="font-medium">{p.name}</div>
-                                    <ConflictPanel
-                                        fields={p.conflict ?? []}
-                                        disabled={isSyncing || !canMutate}
-                                        onResolve={(resolutions) =>
-                                            resolvePendingConflict("player", p.clientId, resolutions)
-                                        }
-                                    />
-                                </div>
-                            ))}
-                            {conflictGames.map((g) => (
-                                <div key={g.clientId} className="mb-3 border border-dashed rounded p-3">
-                                    <div className="font-medium">{g.name}</div>
-                                    <ConflictPanel
-                                        fields={g.conflict ?? []}
-                                        disabled={isSyncing || !canMutate}
-                                        onResolve={(resolutions) =>
-                                            resolvePendingConflict("game", g.clientId, resolutions)
-                                        }
-                                    />
-                                </div>
-                            ))}
+                            {/* Conflicted creates go through the entity list: the same
+                                delete + confirm as the plain rows, the resolution
+                                panel under the name. */}
+                            <PendingEntityList
+                                className="mb-3"
+                                items={conflictPlayers}
+                                canRename={canSend}
+                                onRename={updatePendingPlayer}
+                                onDelete={deletePendingPlayer}
+                                onResolve={(clientId, resolutions) =>
+                                    resolvePendingConflict("player", clientId, resolutions)
+                                }
+                                resolveDisabled={resolveDisabled}
+                            />
+                            <PendingEntityList
+                                className="mb-3"
+                                items={conflictGames}
+                                canRename={canSend}
+                                onRename={updatePendingGame}
+                                onDelete={deletePendingGame}
+                                onResolve={(clientId, resolutions) =>
+                                    resolvePendingConflict("game", clientId, resolutions)
+                                }
+                                resolveDisabled={resolveDisabled}
+                            />
                             {conflictUpdateOps.map((op) => (
                                 <div key={op.entityId} className="mb-3">
-                                    <OpEntityCard op={op} />
+                                    <OpEntityCard
+                                        op={op}
+                                        actions={
+                                            <DiscardButton onClick={() => deleteOp(op.entityId)}>
+                                                Отказаться
+                                            </DiscardButton>
+                                        }
+                                    />
                                     <ConflictPanel
                                         fields={op.conflict ?? []}
-                                        disabled={isSyncing || !canMutate}
+                                        disabled={resolveDisabled}
                                         onResolve={(resolutions) => resolveOpConflict(op.entityId, resolutions)}
                                     />
                                 </div>
@@ -259,7 +305,7 @@ function OfflineQueuePageWrapped() {
                                         <Button
                                             variant="destructive"
                                             size="xs"
-                                            disabled={isSyncing || !canMutate}
+                                            disabled={resolveDisabled}
                                             onClick={() =>
                                                 resolveOpConflict(
                                                     op.entityId,
@@ -272,7 +318,6 @@ function OfflineQueuePageWrapped() {
                                         <Button
                                             variant="outline"
                                             size="xs"
-                                            disabled={isSyncing || !canMutate}
                                             onClick={() => deleteOp(op.entityId)}
                                         >
                                             Отменить удаление
@@ -295,27 +340,27 @@ function OfflineQueuePageWrapped() {
                                         key={m.clientId}
                                         match={m}
                                         clickable
-                                        actions={canMutate ? (
+                                        actions={
                                             <>
-                                                <Button variant="secondary" size="xs" asChild>
-                                                    <Link
-                                                        href={`/matches/edit?id=${encodeURIComponent(m.clientId)}`}
-                                                    >
-                                                        <Pencil />
-                                                        Редактировать
-                                                    </Link>
-                                                </Button>
-                                                <Button
-                                                    variant="destructive"
-                                                    size="xs"
-                                                    disabled={isSyncing}
+                                                {canSend && (
+                                                    <Button variant="secondary" size="xs" asChild>
+                                                        <Link
+                                                            href={`/matches/edit?id=${encodeURIComponent(m.clientId)}`}
+                                                        >
+                                                            <Pencil />
+                                                            Редактировать
+                                                        </Link>
+                                                    </Button>
+                                                )}
+                                                <DiscardButton
+                                                    disabled={m.status === "syncing"}
                                                     onClick={() => setDeleteMatchId(m.clientId)}
                                                 >
                                                     <Trash2 />
                                                     Удалить
-                                                </Button>
+                                                </DiscardButton>
                                             </>
-                                        ) : undefined}
+                                        }
                                     />
                                 ))}
                             </div>
@@ -333,15 +378,10 @@ function OfflineQueuePageWrapped() {
                                         <OpEntityCard
                                             key={op.entityId}
                                             op={op}
-                                            actions={canMutate && op.status !== "syncing" ? (
-                                                <Button
-                                                    variant="destructive"
-                                                    size="xs"
-                                                    disabled={isSyncing}
-                                                    onClick={() => deleteOp(op.entityId)}
-                                                >
+                                            actions={op.status !== "syncing" ? (
+                                                <DiscardButton onClick={() => deleteOp(op.entityId)}>
                                                     Отказаться
-                                                </Button>
+                                                </DiscardButton>
                                             ) : undefined}
                                         />
                                     ) : (
@@ -366,14 +406,10 @@ function OfflineQueuePageWrapped() {
                                                         </Badge>
                                                     )}
                                                 </div>
-                                                {canMutate && op.status !== "syncing" && (
-                                                    <Button
-                                                        variant="destructive"
-                                                        size="xs"
-                                                        onClick={() => deleteOp(op.entityId)}
-                                                    >
+                                                {op.status !== "syncing" && (
+                                                    <DiscardButton onClick={() => deleteOp(op.entityId)}>
                                                         Отказаться
-                                                    </Button>
+                                                    </DiscardButton>
                                                 )}
                                             </div>
                                         </div>
@@ -385,30 +421,16 @@ function OfflineQueuePageWrapped() {
 
                     <PendingEntityList
                         title="Несохранённые игроки"
-                        items={pendingPlayers
-                            .filter((p) => p.status !== "conflict")
-                            .map((p) => ({
-                                clientId: p.clientId,
-                                name: p.name,
-                                status: p.status,
-                                error: p.error,
-                            }))}
-                        canEdit={canMutate}
+                        items={plainPlayers}
+                        canRename={canSend}
                         onRename={updatePendingPlayer}
                         onDelete={deletePendingPlayer}
                     />
 
                     <PendingEntityList
                         title="Несохранённые игры"
-                        items={pendingGames
-                            .filter((g) => g.status !== "conflict")
-                            .map((g) => ({
-                                clientId: g.clientId,
-                                name: g.name,
-                                status: g.status,
-                                error: g.error,
-                            }))}
-                        canEdit={canMutate}
+                        items={plainGames}
+                        canRename={canSend}
                         onRename={updatePendingGame}
                         onDelete={deletePendingGame}
                     />
@@ -428,9 +450,9 @@ function OfflineQueuePageWrapped() {
                         <Button variant="outline" onClick={() => setDeleteMatchId(null)}>Отмена</Button>
                         <Button
                             variant="destructive"
-                            disabled={isSyncing}
+                            disabled={!deleteMatch || deleteMatch.status === "syncing"}
                             onClick={() => {
-                                if (deleteMatchId) deletePendingMatch(deleteMatchId);
+                                if (deleteMatch) deletePendingMatch(deleteMatch.clientId);
                                 setDeleteMatchId(null);
                             }}
                         >
