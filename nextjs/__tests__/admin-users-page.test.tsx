@@ -13,6 +13,8 @@ const state = vi.hoisted(() => ({
     users: [] as unknown[],
     revoked: [] as string[],
     inviteOpen: false,
+    invalidated: 0,
+    onRedeemed: null as (() => void) | null,
 }));
 
 vi.mock("@/app/api", async () => {
@@ -39,7 +41,10 @@ vi.mock("sonner", () => ({
 }));
 vi.mock("@/hooks/useAsyncResource", () => ({
     useAsyncResource: () => ({
-        data: state.users, loading: false, error: null, invalidate: () => {},
+        data: state.users, loading: false, error: null,
+        invalidate: () => {
+            state.invalidated += 1;
+        },
     }),
 }));
 // The site header lives in the root layout (absent here); render the page's
@@ -63,7 +68,10 @@ vi.mock("@/components/back-button", () => ({
     BackButton: () => null,
 }));
 vi.mock("@/components/delegation-invite-dialog", () => ({
-    DelegationInviteDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="invite-dialog" /> : null),
+    // Stands in for the dialog; a test fires the callback the real one raises
+    // on learning that its code was scanned.
+    DelegationInviteDialog: ({ open, onRedeemed }: { open: boolean; onRedeemed?: () => void }) =>
+        open ? <div data-testid="invite-dialog" ref={() => { state.onRedeemed = onRedeemed ?? null; }} /> : null,
 }));
 // Radix's switch needs layout APIs jsdom lacks; the page only needs its contract.
 vi.mock("@/components/ui/switch", () => ({
@@ -77,7 +85,7 @@ import AdminUsersPage from "@/app/admin/users/page";
 const uid = (s: string) => s as Base58ID;
 
 function user(partial: Partial<User> & Pick<User, "id" | "name" | "auth_type">): User {
-    return { can_edit: false, player_id: null, ...partial };
+    return { can_edit: false, player_id: null, has_sessions: true, ...partial };
 }
 
 const USERS: User[] = [
@@ -147,6 +155,8 @@ describe("AdminUsersPage", () => {
         state.canEdit = true;
         state.users = USERS;
         state.revoked = [];
+        state.invalidated = 0;
+        state.onRedeemed = null;
     });
 
     it("lists every account with its type", () => {
@@ -196,6 +206,20 @@ describe("AdminUsersPage", () => {
         expect(dialog).not.toBeNull();
         await view.click(view.button("Завершить доступ", dialog!)!);
         expect(state.revoked).toEqual(["u-anne"]);
+        // The account row stays; only a refetch shows the access as ended.
+        expect(state.invalidated).toBe(1);
+        view.unmount();
+    });
+
+    it("a delegated account without a live session reads as ended access", () => {
+        state.users = [USERS[1], { ...USERS[1], id: uid("u-gone"), has_sessions: false }];
+        const view = renderPage();
+        const ended = [...view.container.querySelectorAll("span")].find((s) => s.textContent === "доступ завершён");
+        expect(ended).not.toBeNull();
+        // The header action and the live access's revoke: nothing for the ended one.
+        const row = ended!.closest("div.flex")!;
+        expect(row.querySelector("button")).toBeNull();
+        expect(view.button("Завершить доступ")).not.toBeNull();
         view.unmount();
     });
 
@@ -213,6 +237,17 @@ describe("AdminUsersPage", () => {
         expect(view.container.querySelector('[data-testid="invite-dialog"]')).toBeNull();
         await view.click(view.button("Выдать доступ по QR")!);
         expect(view.container.querySelector('[data-testid="invite-dialog"]')).not.toBeNull();
+        view.unmount();
+    });
+
+    it("a scanned code refetches the list, so the new account shows without a refresh", async () => {
+        const view = renderPage();
+        await view.click(view.button("Выдать доступ по QR")!);
+        expect(state.onRedeemed).not.toBeNull();
+        act(() => {
+            state.onRedeemed!();
+        });
+        expect(state.invalidated).toBe(1);
         view.unmount();
     });
 });

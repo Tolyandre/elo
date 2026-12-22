@@ -85,7 +85,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID id.ID) error {
 }
 
 const getDelegatedUser = `-- name: GetDelegatedUser :one
-SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name, has_sessions
 FROM user_accounts
 WHERE auth_type = 'delegated'
   AND player_id = $1::uuid
@@ -111,12 +111,13 @@ func (q *Queries) GetDelegatedUser(ctx context.Context, arg GetDelegatedUserPara
 		&i.LegacyIntID,
 		&i.DelegatedByUserID,
 		&i.DisplayName,
+		&i.HasSessions,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name, has_sessions
 FROM user_accounts
 WHERE id = $1
 `
@@ -134,12 +135,13 @@ func (q *Queries) GetUser(ctx context.Context, argID id.ID) (UserAccount, error)
 		&i.LegacyIntID,
 		&i.DelegatedByUserID,
 		&i.DisplayName,
+		&i.HasSessions,
 	)
 	return i, err
 }
 
 const getUserByAuthSubject = `-- name: GetUserByAuthSubject :one
-SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name, has_sessions
 FROM user_accounts
 WHERE auth_type = $1 AND auth_subject = $2
 `
@@ -163,12 +165,13 @@ func (q *Queries) GetUserByAuthSubject(ctx context.Context, arg GetUserByAuthSub
 		&i.LegacyIntID,
 		&i.DelegatedByUserID,
 		&i.DisplayName,
+		&i.HasSessions,
 	)
 	return i, err
 }
 
 const getUserByLegacyIntID = `-- name: GetUserByLegacyIntID :one
-SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name, has_sessions
 FROM user_accounts
 WHERE legacy_int_id = $1
 `
@@ -188,6 +191,7 @@ func (q *Queries) GetUserByLegacyIntID(ctx context.Context, legacyIntID pgtype.I
 		&i.LegacyIntID,
 		&i.DelegatedByUserID,
 		&i.DisplayName,
+		&i.HasSessions,
 	)
 	return i, err
 }
@@ -226,7 +230,7 @@ func (q *Queries) ListUserIDsByPlayerIDs(ctx context.Context, dollar_1 []id.ID) 
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name
+SELECT id, allow_editing, auth_type, auth_subject, name, player_id, legacy_int_id, delegated_by_user_id, display_name, has_sessions
 FROM user_accounts
 ORDER BY display_name
 `
@@ -252,6 +256,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]UserAccount, error) {
 			&i.LegacyIntID,
 			&i.DelegatedByUserID,
 			&i.DisplayName,
+			&i.HasSessions,
 		); err != nil {
 			return nil, err
 		}

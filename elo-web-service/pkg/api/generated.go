@@ -2529,6 +2529,9 @@ type User struct {
 	AuthType AuthType `json:"auth_type"`
 	CanEdit  bool     `json:"can_edit"`
 
+	// HasSessions The account has a live session row (ADR-42). For a delegated account it is what separates an access in use from one that was ended (`POST /users/{id}/revoke-sessions`) — the account row itself stays either way (ADR-43).
+	HasSessions bool `json:"has_sessions"`
+
 	// Id Entity identifier: a UUID (v7 for client-minted ids) encoded as a short Base58 string (~22 chars, Bitcoin alphabet — no 0/O/I/l). In create requests the client generates the id; it serves as both the primary key and the idempotency key, so a repeated request with the same id returns the already-created entity. The backend also accepts the standard 36-char canonical UUID form for backward compatibility.
 	Id Base58ID `json:"id"`
 

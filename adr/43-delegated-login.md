@@ -71,7 +71,10 @@ link handles a list: SSE fan-out already did, and `Player.user_id` became
 
 **Editors can revoke.** `POST /users/{id}/revoke-sessions` ends every session
 of an account; the account row and its audit trail stay, and only a new code
-lets a delegated one back in.
+lets a delegated one back in. Because the row outlives the access, `User`
+carries `has_sessions` (the `user_accounts` view, migration 094): it is what
+lets the admin list tell a delegated account whose access is in use from one
+that was ended, or that simply has no live session.
 
 **Every user name says what kind of account it is.** `auth_type` rides with
 the name on `User` and `/auth/me`, `actor_auth_provider` on `AuditEntry`, and

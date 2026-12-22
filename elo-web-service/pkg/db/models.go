@@ -356,6 +356,7 @@ type UserAccount struct {
 	LegacyIntID       pgtype.Int4 `json:"legacy_int_id"`
 	DelegatedByUserID *id.ID      `json:"delegated_by_user_id"`
 	DisplayName       string      `json:"display_name"`
+	HasSessions       bool        `json:"has_sessions"`
 }
 
 type YearReviewCache struct {

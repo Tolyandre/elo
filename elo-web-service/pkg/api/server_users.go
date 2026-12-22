@@ -14,10 +14,11 @@ import (
 // lets clients mark it with the right icon (ADR-43).
 func userJSON(u db.UserAccount) User {
 	user := User{
-		Id:       u.ID,
-		Name:     u.DisplayName,
-		CanEdit:  u.AllowEditing,
-		AuthType: AuthType(u.AuthType),
+		Id:          u.ID,
+		Name:        u.DisplayName,
+		CanEdit:     u.AllowEditing,
+		AuthType:    AuthType(u.AuthType),
+		HasSessions: u.HasSessions,
 	}
 	if u.PlayerID != nil {
 		user.PlayerId = u.PlayerID

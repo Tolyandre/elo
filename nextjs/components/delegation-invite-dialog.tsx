@@ -39,8 +39,19 @@ function mmss(seconds: number): string {
  * доверенности granter": it controls the player and never edits. The dialog
  * learns of the scan by polling the invite, and the code carries the granter's
  * current community, so the newcomer skips the tenant chooser.
+ *
+ * `onRedeemed` fires once per code when the scan is learnt of: the account
+ * then exists (or is back in), so the owner refetches whatever lists users.
  */
-export function DelegationInviteDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function DelegationInviteDialog({
+    open,
+    onOpenChange,
+    onRedeemed,
+}: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onRedeemed?: () => void;
+}) {
     const { name: myName } = useMe();
     const { players, playerDisplayName } = usePlayers();
     const { tenant, tenantId, ready: tenantReady } = useTenantScope();
@@ -100,12 +111,13 @@ export function DelegationInviteDialog({ open, onOpenChange }: { open: boolean; 
         };
     }, [open, invite, status]);
 
-    // The scan is the granter's cue: close shortly after it.
+    // The scan is the granter's cue: tell the owner, then close shortly after.
     useEffect(() => {
         if (status !== "used") return;
+        onRedeemed?.();
         const timer = setTimeout(() => onOpenChange(false), 2500);
         return () => clearTimeout(timer);
-    }, [status, onOpenChange]);
+    }, [status, onOpenChange, onRedeemed]);
 
     return (
         <Dialog
