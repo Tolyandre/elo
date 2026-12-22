@@ -113,9 +113,12 @@ export default function AdminUsersPage() {
         title="Управление пользователями"
         action={
           canEdit ? (
-            <Button onClick={() => setInviteOpen(true)} aria-label="Выдать доступ по QR-коду">
+            // Icon-only on phones: the header's mobile row is capped at
+            // `max-w-sm`, and the full label next to the long title overflows
+            // into a horizontal scroll.
+            <Button size="sm" onClick={() => setInviteOpen(true)} aria-label="Выдать доступ по QR-коду">
               <QrCode />
-              Выдать доступ по QR
+              <span className="hidden sm:inline">Выдать доступ по QR</span>
             </Button>
           ) : undefined
         }
