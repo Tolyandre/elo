@@ -62,7 +62,7 @@ export default function RootLayout({
 }>) {
 
   return (
-    <html lang="en" suppressHydrationWarning /* suppress for ThemeProvider */>
+    <html lang="ru" suppressHydrationWarning /* suppress for ThemeProvider */>
       <SettingsProvider>
         <MeProvider>
           <GamesProvider>
