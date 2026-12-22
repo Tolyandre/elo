@@ -20,6 +20,12 @@ starts in the third — and to keep a fair bracket in reach, the first round
 may open fewer tables than fit (the classic bracket's padding; see Bracket
 shape enumeration). Plans order by fewer byes before fewer tables.
 
+Revised by ADR-44 (**decided, pending implementation**): the plan list
+becomes fairness-ranked with one plan per shape, and the enumerator a
+two-pass directed search. Until ADR-44 ships this document describes the
+running behaviour; its Bracket shape enumeration, API surface and UI plan
+are the sections it replaces.
+
 Revises ADR-04 (which ADR-27 supersedes: camps are arenas now, and
 `tournaments` means brackets only). Backend first; the UI plan is part of
 this document and ships after the backend phases. Depends on ADR-27
