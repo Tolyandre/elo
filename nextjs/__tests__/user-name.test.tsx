@@ -57,6 +57,21 @@ describe("UserName", () => {
         expect(view.icon()).toBe("Вход через Google");
         view.unmount();
     });
+
+    // A line aligns an inline-flex box by its first item's baseline, and the
+    // icon is that item. So the items are aligned by baseline and the icon is
+    // placed from the text baseline: centred items would hand the line the
+    // icon's bottom edge instead of the name's baseline and lift the name
+    // above its neighbours (the audit row).
+    it("aligns its items by baseline, with the icon placed from the text baseline", () => {
+        const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(/\s+/);
+        for (const [authType, align] of [["google", "align-[-0.2em]"], ["delegated", "align-[-0.3em]"]] as const) {
+            const view = render(<UserName name="Иван" authType={authType} />);
+            expect(classes(view.container.firstElementChild)).toContain("items-baseline");
+            expect(classes(view.container.querySelector("svg"))).toEqual(expect.arrayContaining(["inline-block", align]));
+            view.unmount();
+        }
+    });
 });
 
 describe("toAuthType", () => {
