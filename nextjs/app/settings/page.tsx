@@ -88,10 +88,6 @@ export default function SettingsPage() {
                         <p className="text-sm">
                             {myPlayer ? playerDisplayName(myPlayer) : "—"}
                         </p>
-                        <p className="text-sm text-muted-foreground">
-                            Игрок назначен по доверенности. Вход по QR-коду не позволяет менять игрока и записывать партии;
-                            чтобы войти снова после выхода, попросите новый QR-код у того, кто выдал доступ.
-                        </p>
                     </div>
                 ) : isAuthenticated ? (
                     <div className="flex flex-col gap-2">
