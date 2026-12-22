@@ -97,6 +97,9 @@ export default function AdminUsersPage() {
       await revokeUserSessionsPromise(revokeTarget.id);
       toast.success(`Сеансы «${revokeTarget.name}» завершены`);
       setRevokeTarget(null);
+      // The account row stays (ADR-43); the refetched `has_sessions` is what
+      // turns its row into "доступ завершён".
+      invalidate();
     } catch {
       // toasted by the API layer; the dialog stays open for a retry
     } finally {
@@ -159,15 +162,21 @@ export default function AdminUsersPage() {
                 </Label>
                 {u.auth_type === "delegated" ? (
                   // A delegated account can never hold the edit permission
-                    // (ADR-43): no switch, only the way to end its access.
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="whitespace-nowrap text-xs text-muted-foreground">по доверенности</span>
-                    {canEdit && (
-                      <Button variant="outline" size="sm" onClick={() => setRevokeTarget(u)}>
-                        Завершить доступ
-                      </Button>
-                    )}
-                  </div>
+                  // (ADR-43): no switch, only the way to end its access. The
+                  // row outlives the access — without a live session the
+                  // access is over and there is nothing left to end.
+                  !u.has_sessions ? (
+                    <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">доступ завершён</span>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">по доверенности</span>
+                      {canEdit && (
+                        <Button variant="outline" size="sm" onClick={() => setRevokeTarget(u)}>
+                          Завершить доступ
+                        </Button>
+                      )}
+                    </div>
+                  )
                 ) : (
                   <Switch
                     id={`switch-${u.id}`}
@@ -182,7 +191,9 @@ export default function AdminUsersPage() {
         )}
       </AdminPageTabs>
 
-      {canEdit && <DelegationInviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />}
+      {/* A scanned code creates (or re-admits) a delegated account: the list
+          behind the dialog must show it without a manual refresh. */}
+      {canEdit && <DelegationInviteDialog open={inviteOpen} onOpenChange={setInviteOpen} onRedeemed={invalidate} />}
 
       <Dialog open={!!selfRevokeTarget} onOpenChange={(open) => { if (!open) setSelfRevokeTarget(null); }}>
         <DialogContent>

@@ -159,4 +159,11 @@ User:
       allOf:
         - $ref: './common.yaml#/Base58ID'
       nullable: true
-  required: [id, name, can_edit, auth_type]
+    has_sessions:
+      type: boolean
+      description: >-
+        The account has a live session row (ADR-42). For a delegated account
+        it is what separates an access in use from one that was ended
+        (`POST /users/{id}/revoke-sessions`) — the account row itself stays
+        either way (ADR-43).
+  required: [id, name, can_edit, auth_type, has_sessions]

@@ -2125,6 +2125,8 @@ export interface components {
             can_edit: boolean;
             auth_type: components["schemas"]["AuthType"];
             player_id?: components["schemas"]["Base58ID"] | null;
+            /** @description The account has a live session row (ADR-42). For a delegated account it is what separates an access in use from one that was ended (`POST /users/{id}/revoke-sessions`) — the account row itself stays either way (ADR-43). */
+            has_sessions: boolean;
         };
         /** @enum {string} */
         AuthType: "google" | "delegated";
