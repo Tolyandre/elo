@@ -53,17 +53,19 @@ const (
 // behind the other family's plans.
 type PlanFilter struct {
 	Eliminations []string
-	RoundCounts  []int
-	Byes         string
-	FirstShapes  []string // canonical "4+4" strings, see FirstShapeOf
-	Advances     []int    // every round but the champion's must advance a listed count
-	Rematches    string
+	// RoundCounts keeps plans of the listed schedule stage counts
+	// (StageCount) — not the number of rounds across the tracks.
+	RoundCounts []int
+	Byes        string
+	FirstShapes []string // canonical "4+4" strings, see FirstShapeOf
+	Advances    []int    // every round but the champion's must advance a listed count
+	Rematches   string
 }
 
 // matches reports whether a plan satisfies the display filters (the family
 // selection is handled by the exploration itself).
 func (f PlanFilter) matches(p Plan) bool {
-	if len(f.RoundCounts) > 0 && !slices.Contains(f.RoundCounts, len(p.Rounds)) {
+	if len(f.RoundCounts) > 0 && !slices.Contains(f.RoundCounts, StageCount(p)) {
 		return false
 	}
 	byes := planHasByes(p)
@@ -106,13 +108,15 @@ func (f PlanFilter) matches(p Plan) bool {
 }
 
 // Facets describes the plans the requested families produce: which families
-// yielded plans, their round counts, whether byes occur (all/none), the
-// first-round table shapes, the per-round advance values, and whether slots
-// repeat previous-round tablemates (all/none). Computed over every
+// yielded plans, their schedule stage counts, whether byes occur (all/none),
+// the first-round table shapes, the per-round advance values, and whether
+// slots repeat previous-round tablemates (all/none). Computed over every
 // enumerated plan of the explored families regardless of the display filters
 // and the cap, so chips never lose options because another chip is active.
 type Facets struct {
 	Eliminations []string `json:"eliminations"`
+	// RoundCounts are schedule stage counts (StageCount): the rounds that run
+	// at the same time in a WB+LB plan count once.
 	RoundCounts  []int    `json:"round_counts"`
 	HasByes      bool     `json:"has_byes"`
 	AllByes      bool     `json:"all_byes"`
@@ -193,7 +197,7 @@ func newFacetAccum() *facetAccum {
 
 func (a *facetAccum) record(p Plan) {
 	a.fams[p.Elimination] = true
-	a.rounds[len(p.Rounds)] = true
+	a.rounds[StageCount(p)] = true
 	a.shapes[FirstShapeOf(p)] = true
 	for _, r := range p.Rounds {
 		a.advances[r.Advance] = true
@@ -400,7 +404,9 @@ func newPlanKey(p Plan) planKey {
 }
 
 // planKeyLess is the documented response order: fewer rounds, then fewer
-// tables, then larger slots, then canonical JSON.
+// tables, then larger slots, then canonical JSON. Rounds here means every
+// round of the plan, both tracks counted — the compactness order, distinct
+// from the schedule stages the «Раунды» chips count (StageCount).
 func planKeyLess(a, b planKey) bool {
 	if a.rounds != b.rounds {
 		return a.rounds < b.rounds

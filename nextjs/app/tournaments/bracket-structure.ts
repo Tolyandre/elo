@@ -37,6 +37,10 @@ export function groupByTrack<T extends TrackRoundLike>(rounds: T[]): { track: T[
  * it can only start after that round completes. Offsets grow monotonically,
  * and the final rounds continue after the last track column.
  *
+ * The server mirrors this layout for the shape picker's «Раунды» chips —
+ * `bracket.StageCount` (elo-web-service/pkg/bracket/plan.go) is the number
+ * of distinct columns; keep the two in step.
+ *
  * `winnersSource(round)` reports the highest winners-track round index the
  * round draws seats from (0 when it draws from none).
  */

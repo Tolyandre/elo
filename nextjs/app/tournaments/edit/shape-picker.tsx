@@ -167,7 +167,10 @@ export function ShapePicker({
                         </FilterRow>
                     )}
                     {facets.round_counts.length > 1 && (
-                        <FilterRow label="Раунды">
+                        <FilterRow
+                            label="Раунды"
+                            hint="Сколько этапов займёт турнир по расписанию: раунды, которые играются одновременно (верхняя и нижняя сетка), считаются одним — как колонки в предпросмотре. Для одиночного выбывания это просто число раундов."
+                        >
                             {facets.round_counts.map((n) => (
                                 <FilterChip
                                     key={n}
@@ -182,7 +185,7 @@ export function ShapePicker({
                     {facets.advances.length > 1 && (
                         <FilterRow
                             label="Продвижение"
-                            hint="Сколько игроков выходит из каждого стола в следующий круг — в превью это «→ N». Относится к каждому кругу, кроме финала: он всегда оставляет одного чемпиона."
+                            hint="Сколько игроков выходит из каждого стола в следующий раунд — в превью это «→ N». Относится к каждому раунду, кроме финала: он всегда оставляет одного чемпиона."
                         >
                             {facets.advances.map((n) => (
                                 <FilterChip
@@ -198,7 +201,7 @@ export function ShapePicker({
                     {facets.has_byes && !facets.all_byes && (
                         <FilterRow
                             label="Баи"
-                            hint="Бай — автоматический проход дальше без игры: когда участники не делятся на полные столы, часть из них пропускает круг."
+                            hint="Бай — автоматический проход дальше без игры: когда участники не делятся на полные столы, часть из них пропускает раунд."
                         >
                             <FilterChip
                                 active={byeFilter === "with"}
@@ -215,7 +218,7 @@ export function ShapePicker({
                         </FilterRow>
                     )}
                     {facets.first_shapes.length > 1 && (
-                        <FilterRow label="Первый круг">
+                        <FilterRow label="Первый раунд">
                             {facets.first_shapes.map((s) => (
                                 <FilterChip
                                     key={s}
@@ -230,7 +233,7 @@ export function ShapePicker({
                     {facets.has_rematches && !facets.all_rematches && (
                         <FilterRow
                             label="Повторы"
-                            hint="Без повторов: каждый новый стол собирается из игроков с разных столов прошлого круга — те, кто играл вместе, сразу не встретятся. С повторами: возможен стол, где снова играют игроки одного стола прошлого круга."
+                            hint="Без повторов: каждый новый стол собирается из игроков с разных столов прошлого раунда — те, кто играл вместе, сразу не встретятся. С повторами: возможен стол, где снова играют игроки одного стола прошлого раунда."
                         >
                             <FilterChip
                                 active={rematchFilter === "without"}
@@ -318,7 +321,7 @@ export function ShapePicker({
                         title="Начать турнир?"
                         description={
                             plan
-                                ? `Сетка: ${eliminationShortLabel(plan.elimination)} — ${planPreview(plan)}. Регистрация закроется, места первого круга разыграются случайно — изменить форму будет нельзя.`
+                                ? `Сетка: ${eliminationShortLabel(plan.elimination)} — ${planPreview(plan)}. Регистрация закроется, места первого раунда разыграются случайно — изменить форму будет нельзя.`
                                 : undefined
                         }
                         confirmText="Начать"
@@ -364,7 +367,7 @@ function FilterChip({ active, onClick, children }: { active: boolean; onClick: (
 }
 
 /**
- * A plan as round chips — «Тур 1: 3+3 → 2» — one chip per round. Single
+ * A plan as round chips — «Раунд 1: 3+3 → 2» — one chip per round. Single
  * elimination is a single row; double elimination lays the winners chips on
  * the top row with the losers chip of the same round directly beneath, and
  * the final sits in its own column after them, centered between the two

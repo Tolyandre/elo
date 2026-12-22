@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { PlanRound, TournamentPlan } from "../app/api";
 import {
@@ -57,6 +60,15 @@ const doublePlan: TournamentPlan = {
     ],
 };
 
+/** Every TypeScript source under dir, recursively. */
+function sourcesUnder(dir: string): string[] {
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return sourcesUnder(full);
+        return /\.tsx?$/.test(entry.name) ? [full] : [];
+    });
+}
+
 describe("tournament labels", () => {
     it("labels the lifecycle statuses", () => {
         expect(tournamentStatusLabel("registration")).toBe("Регистрация");
@@ -71,11 +83,11 @@ describe("tournament labels", () => {
         expect(eliminationLabel(null)).toBe("—");
     });
 
-    it("names rounds by track: Финал for the final track, Тур N otherwise", () => {
-        expect(roundTitle("winners", 1, "single")).toBe("Тур 1");
-        expect(roundTitle("losers", 2, "single")).toBe("Тур 2");
+    it("names rounds by track: Финал for the final track, Раунд N otherwise", () => {
+        expect(roundTitle("winners", 1, "single")).toBe("Раунд 1");
+        expect(roundTitle("losers", 2, "single")).toBe("Раунд 2");
         expect(roundTitle("final", 1, "single")).toBe("Финал");
-        expect(roundTitle("winners", 1, null)).toBe("Тур 1");
+        expect(roundTitle("winners", 1, null)).toBe("Раунд 1");
     });
 
     it("names double-elimination rounds by their track", () => {
@@ -90,7 +102,7 @@ describe("tournament labels", () => {
     });
 
     it("previews a single-elimination plan round by round", () => {
-        expect(planPreview(singlePlan)).toBe("Тур 1: 4+4 → 2; Финал: 4 → 1");
+        expect(planPreview(singlePlan)).toBe("Раунд 1: 4+4 → 2; Финал: 4 → 1");
     });
 
     it("previews a WB+LB plan naming each round's track", () => {
@@ -113,10 +125,35 @@ describe("tournament labels", () => {
         expect(roundShapeLabel(byeRound)).toBe("4+4 (3 бай) → 2");
     });
 
-    it("pluralizes round counts for the filter chips", () => {
-        expect(roundsLabel(1)).toBe("1 тур");
-        expect(roundsLabel(2)).toBe("2 тура");
-        expect(roundsLabel(5)).toBe("5 туров");
-        expect(roundsLabel(12)).toBe("12 туров");
+    it("pluralizes schedule stage counts for the filter chips", () => {
+        expect(roundsLabel(1)).toBe("1 раунд");
+        expect(roundsLabel(2)).toBe("2 раунда");
+        expect(roundsLabel(5)).toBe("5 раундов");
+        expect(roundsLabel(11)).toBe("11 раундов");
+        expect(roundsLabel(12)).toBe("12 раундов");
+        // The old rule said «21 туров»: only a bare 1 was singular.
+        expect(roundsLabel(21)).toBe("21 раунд");
+        expect(roundsLabel(22)).toBe("22 раунда");
+        expect(roundsLabel(111)).toBe("111 раундов");
+    });
+
+    it("uses «раунд» as the only round term in the tournament UI", () => {
+        // Neither «тур» (reads as «турнир» at a glance) nor «круг» may come
+        // back for a tournament round — the three words used to mix freely.
+        // Every source file of the tournament screens and the bracket
+        // components is scanned, comments stripped.
+        const appDir = fileURLToPath(new URL("../app/", import.meta.url));
+        const roots = ["tournaments", "help/tournaments", path.join("..", "components", "bracket")];
+        const files = roots.flatMap((root) => sourcesUnder(path.join(appDir, root)));
+        expect(files.length).toBeGreaterThan(5);
+        const oldTerm = /\b(?:тур(?:а|у|ом|е|ы|ов|ам|ами|ах)?|круг(?:а|у|ом|е|и|ов|ам|ами|ах)?)\b/i;
+        for (const file of files) {
+            const code = readFileSync(file, "utf8")
+                .replace(/\/\*[\s\S]*?\*\//g, "")
+                .replace(/(^|[^:"'])\/\/[^\n]*/g, "$1");
+            const withoutTournament = code.replace(/турнир[а-яё]*/gi, "");
+            const hit = withoutTournament.match(oldTerm);
+            expect(hit, `${path.relative(appDir, file)}: «${hit?.[0]}»`).toBeNull();
+        }
     });
 });

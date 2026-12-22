@@ -246,7 +246,7 @@ function SlotEditor({
                 open={cancelRuling.open}
                 onOpenChange={cancelRuling.onOpenChange}
                 title="Отменить решение организатора?"
-                description="Если партии следующего тура уже сыграны, отменить не получится — сначала разберите их."
+                description="Если партии следующего раунда уже сыграны, отменить не получится — сначала разберите их."
                 confirmText="Отменить решение"
                 loading={cancelRuling.pending}
                 onConfirm={cancelRuling.confirm}

@@ -5,6 +5,15 @@ leader (a decisive win rounds to exactly 1.0, one decimal per match), slots
 may carry an organizer-set minimal advance score, and the promote vocabulary
 is now "advance".
 
+Amended (schedule length): the shape picker's round counts are **schedule
+stages** — rounds that run at the same time count once, exactly as the
+bracket's columns do — not the sum of both brackets' rounds. The classic
+16-player double elimination is 11 rounds in 8 stages. (The original count
+summed winners + losers + final: a number no bracket vocabulary uses, and
+not even monotone in duration — a 9-round plan could outlast an 11-round
+one.) The plan list's order still counts every round: it is a compactness
+order, not a length.
+
 Revises ADR-04 (which ADR-27 supersedes: camps are arenas now, and
 `tournaments` means brackets only). Backend first; the UI plan is part of
 this document and ships after the backend phases. Depends on ADR-27
@@ -156,8 +165,9 @@ CREATE TABLE tournament_slot_promotions (  -- recorded at slot completion
 
 Notes:
 
-- Round display names ("Round 2", "Losers round 1", "Grand final") are
-  derived client-side from `track` + `index`.
+- Round display names ("Раунд 2", "Низ 1", "Финал") are derived client-side
+  from `track` + `index`; the UI term for a round is «раунд» everywhere —
+  never «тур» (reads as «турнир» at a glance) or «круг».
 - Seats carry provenance (`source_slot_id` + `source_place`) instead of
   copied names; `player_id` on a seat is a *cache* filled when the source
   completes. Consistency is always re-derived from sources.
@@ -230,17 +240,21 @@ The plan list is a pure function of `(participant count, game pool, families
 side by side** in one list; the elimination type is not a creation field but
 a property of the chosen plan (the family chips just narrow the list). The
 endpoint takes the chip selection as query parameters — the families to
-explore plus the display filters (round counts, byes, first-round shapes,
-per-round promote counts, rematch-free seating) —
+explore plus the display filters (schedule stage counts, byes, first-round
+shapes, per-round promote counts, rematch-free seating) —
 and the cap applies **after** them, so the response is always the first `cap`
 plans of the current condition; a family chip can never hide behind the
 other family's plans. The response also carries **facets** — the option
 space of the explored families ignoring the display filters — so the chip
-options never shrink because another chip is active. Plans come ordered
-deterministically (fewer rounds first, then fewer tables, then larger
-slots), truncated for pathological explosions (wide pools, large n; the cap
-and truncation flag are part of the response). The organizer can tweak the
-pool and refetch.
+options never shrink because another chip is active. The round chips count
+schedule stages (`bracket.StageCount`, the same layout the bracket view's
+columns use): for single elimination a stage per round, for WB + LB the
+rounds that run side by side share one. Plans come ordered
+deterministically (fewer rounds first — every round of the plan, both
+brackets counted: a compactness order, not the schedule length — then fewer
+tables, then larger slots), truncated for pathological explosions (wide
+pools, large n; the cap and truncation flag are part of the response). The
+organizer can tweak the pool and refetch.
 
 **Start.** `POST /tournaments/{id}/start` takes the chosen plan, validates
 it against a fresh enumeration of the plan's own family (the submitted plan
@@ -547,11 +561,11 @@ Feeds from the tournaments context (already preloaded for the match form).
 - `registration`: name/deadline fields, game-pool editor (games with
   min/max spinners), participant management, and the **shape picker**:
   fetch `GET /bracket-plans`, render each plan as a compact round-by-round
-  preview (e.g. «одиночная сетка: Тур 1: 4+4 → 2; Финал: 4 → 1»), and show
+  preview (e.g. «одиночная сетка: Раунд 1: 4+4 → 2; Финал: 4 → 1»), and show
   the selected plan as a visual mockup (the same column-per-round bracket
   skeleton with seat dots and promotion lines), select + confirm → `start`
   (which closes registration). Both families share the list; filter chips
-  (Сетка / Раунды / Продвижение / Баи / Первый круг / Повторы) travel as
+  (Сетка / Раунды / Продвижение / Баи / Первый раунд / Повторы) travel as
   query parameters and the facets response drives the chip options. Pool
   edits refetch the plan list — the UI makes that dependency visible.
 - `running`: slot adjustments (game dropdown where the server allows), the

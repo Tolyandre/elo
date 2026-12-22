@@ -100,7 +100,7 @@ describe("BracketView", () => {
     it("renders a column per round with elimination-aware titles", () => {
         const container = render(<BracketView bracket={bracket} />);
         const headings = [...container.querySelectorAll("h3")].map((h) => h.textContent);
-        expect(headings).toEqual(["Тур 1", "Финал"]);
+        expect(headings).toEqual(["Раунд 1", "Финал"]);
     });
 
     it("breaks out of the page shell to the viewport on its own scroll wrapper", () => {

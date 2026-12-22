@@ -3087,7 +3087,7 @@ type TournamentsBracketPlanFacets struct {
 	// HasRematches Some plan seats players from the same previous-round slot together in a next-round slot.
 	HasRematches bool `json:"has_rematches"`
 
-	// RoundCounts Total round counts across those plans, sorted ascending.
+	// RoundCounts Schedule stage counts across those plans (the rounds that can run at the same time count once), sorted ascending.
 	RoundCounts []int `json:"round_counts"`
 }
 
@@ -3622,7 +3622,7 @@ type ListTournamentBracketPlansParams struct {
 	// Elimination Families to explore; repeated for several; absent = both
 	Elimination *[]ListTournamentBracketPlansParamsElimination `form:"elimination,omitempty" json:"elimination,omitempty"`
 
-	// Rounds Total round counts to keep; repeated for several; absent = all
+	// Rounds Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages.
 	Rounds *[]int `form:"rounds,omitempty" json:"rounds,omitempty"`
 
 	// Byes Keep only plans with/without bye seats; absent = any

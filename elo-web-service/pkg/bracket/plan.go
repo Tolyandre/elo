@@ -310,3 +310,59 @@ func (p Plan) Validate() error {
 	}
 	return nil
 }
+
+// StageCount returns the schedule length of a plan in stages — the unit the
+// shape picker's «Раунды» chips count. Rounds that can run at the same time
+// share a stage, exactly as the bracket view's columns do (roundColumnOffsets
+// in nextjs/app/tournaments/bracket-structure.ts — keep the two in step):
+// winners round i takes stage i; a losers round takes the stage right after
+// the deepest winners round it draws seats from, and never earlier than the
+// losers round before it; the grand final follows the last of them. For
+// single elimination it equals len(p.Rounds); for a WB+LB plan it is what
+// the tournament actually takes — the classic 16-player double elimination
+// is 11 rounds in 8 stages. This is a length, not the compactness order of
+// the plan list (planKeyLess counts every round).
+func StageCount(p Plan) int {
+	// Flat slot index → winners-round index of the slot's round (0 elsewhere).
+	winnersIndexOf := make([]int, 0, 16)
+	for _, r := range p.Rounds {
+		w := 0
+		if r.Track == TrackWinners {
+			w = r.Index
+		}
+		for range r.Slots {
+			winnersIndexOf = append(winnersIndexOf, w)
+		}
+	}
+	stages, prev, prevLosers := 0, -1, 0
+	for _, r := range p.Rounds {
+		offset := 0
+		switch r.Track {
+		case TrackWinners:
+			offset = r.Index - 1
+		case TrackLosers:
+			source := 0
+			for _, s := range r.Slots {
+				for _, seat := range s.Seats {
+					if seat.Kind != SeatSource {
+						continue
+					}
+					slot := 0 // a legacy document may omit source_slot: slot 0
+					if seat.SourceSlot != nil {
+						slot = *seat.SourceSlot
+					}
+					if slot < len(winnersIndexOf) {
+						source = max(source, winnersIndexOf[slot])
+					}
+				}
+			}
+			offset = max(source, prevLosers, 1)
+			prevLosers = offset + 1
+		default:
+			offset = prev + 1
+		}
+		prev = offset
+		stages = max(stages, offset+1)
+	}
+	return stages
+}

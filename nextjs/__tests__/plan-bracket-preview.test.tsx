@@ -61,7 +61,7 @@ describe("PlanBracketPreview", () => {
     it("renders a column per round with the promotion count", () => {
         const container = render(<PlanBracketPreview plan={plan} />);
         const headings = [...container.querySelectorAll("h4")].map((h) => h.textContent);
-        expect(headings).toEqual(["Тур 1 → 1", "Финал → 1"]);
+        expect(headings).toEqual(["Раунд 1 → 1", "Финал → 1"]);
     });
 
     it("renders seat dots per table", () => {

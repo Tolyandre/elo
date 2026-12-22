@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * Enumerate the valid bracket shapes for the current participant count and pool
-         * @description Editor only. A pure function of (participant count, game pool, elimination families) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. The query parameters carry the shape picker's chip selection: the families to explore plus the display filters, and the response cap applies after them — it is always the first `cap` plans of the current condition. Facets describe the option space of the explored families ignoring the display filters, so chips never lose options. Plans come fewer rounds first, then fewer tables, then larger slots; truncated reports that the cap (or the exploration budget) cut a pathological explosion (the returned head still follows the order).
+         * @description Editor only. A pure function of (participant count, game pool, elimination families) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. The query parameters carry the shape picker's chip selection: the families to explore plus the display filters, and the response cap applies after them — it is always the first `cap` plans of the current condition. Facets describe the option space of the explored families ignoring the display filters, so chips never lose options. Plans come in order of compactness — fewer rounds first (every round of the plan, both brackets counted), then fewer tables, then larger slots — which is not the schedule length the `rounds` chips count; truncated reports that the cap (or the exploration budget) cut a pathological explosion (the returned head still follows the order).
          */
         get: operations["ListTournamentBracketPlans"];
         put?: never;
@@ -2592,7 +2592,7 @@ export interface components {
         BracketPlanFacets: {
             /** @description Families that yielded plans, sorted. */
             eliminations: ("single" | "double")[];
-            /** @description Total round counts across those plans, sorted ascending. */
+            /** @description Schedule stage counts across those plans (the rounds that can run at the same time count once), sorted ascending. */
             round_counts: number[];
             has_byes: boolean;
             all_byes: boolean;
@@ -5064,7 +5064,7 @@ export interface operations {
             query?: {
                 /** @description Families to explore; repeated for several; absent = both */
                 elimination?: ("single" | "double")[];
-                /** @description Total round counts to keep; repeated for several; absent = all */
+                /** @description Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages. */
                 rounds?: number[];
                 /** @description Keep only plans with/without bye seats; absent = any */
                 byes?: "with" | "without";

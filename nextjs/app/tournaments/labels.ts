@@ -36,6 +36,9 @@ export function trackLabel(track: PlanRound["track"]): string {
  * each round names its track («Верх», «Низ»); single-elimination rounds are
  * just numbered. The elimination may be unset before the start — rounds
  * render only after it.
+ *
+ * The UI term for a round is «раунд» everywhere — tournaments and the games'
+ * own rounds alike; never «тур» or «круг».
  */
 export function roundTitle(
     track: PlanRound["track"],
@@ -44,7 +47,7 @@ export function roundTitle(
 ): string {
     if (track === "final") return "Финал";
     if (elimination === "double") return track === "winners" ? `Верх ${index}` : `Низ ${index}`;
-    return `Тур ${index}`;
+    return `Раунд ${index}`;
 }
 
 export function slotStatusLabel(status: "waiting" | "playing" | "completed"): string {
@@ -55,13 +58,18 @@ export function slotStatusLabel(status: "waiting" | "playing" | "completed"): st
     }
 }
 
-/** Chip label for a plan's total round count: «1 тур», «3 тура», «5 туров». */
+/**
+ * Chip label for a plan's schedule stage count: «1 раунд», «3 раунда»,
+ * «5 раундов». A stage is one step of the schedule — the winners and losers
+ * rounds that run at the same time count once, as the preview's columns do.
+ */
 export function roundsLabel(count: number): string {
-    if (count === 1) return "1 тур";
     const mod10 = count % 10;
     const mod100 = count % 100;
-    const plural = mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "тура" : "туров";
-    return `${count} ${plural}`;
+    const form = mod10 === 1 && mod100 !== 11 ? "раунд"
+        : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "раунда"
+        : "раундов";
+    return `${count} ${form}`;
 }
 
 /** Provenance of an unresolved seat: «из стола 2, место 1». */
@@ -82,14 +90,14 @@ export function roundShapeLabel(round: PlanRound): string {
     return `${shape} → ${round.advance}`;
 }
 
-/** Full one-round label: «Тур 1: 3+3 → 2». */
+/** Full one-round label: «Раунд 1: 3+3 → 2». */
 export function roundLabel(round: PlanRound, elimination: Tournament["elimination"]): string {
     return `${roundTitle(round.track, round.index, elimination)}: ${roundShapeLabel(round)}`;
 }
 
 /**
  * Compact round-by-round plan preview for the start confirmation, e.g.
- * «Тур 1: 4+4 → 2; Финал: 4 → 1» (single) — in the double-elim case the
+ * «Раунд 1: 4+4 → 2; Финал: 4 → 1» (single) — in the double-elim case the
  * tracks interleave, so each round names its track («Верх», «Низ»).
  */
 export function planPreview(plan: TournamentPlan): string {

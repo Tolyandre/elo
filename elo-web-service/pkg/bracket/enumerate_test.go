@@ -10,6 +10,82 @@ import (
 
 func pool4() []GameCapacity { return []GameCapacity{{Min: 4, Max: 4}} }
 
+func pool2() []GameCapacity { return []GameCapacity{{Min: 2, Max: 2}} }
+
+// trackLens returns the plan's winners and losers round counts.
+func trackLens(p Plan) (winners, losers int) {
+	for _, r := range p.Rounds {
+		switch r.Track {
+		case TrackWinners:
+			winners++
+		case TrackLosers:
+			losers++
+		}
+	}
+	return winners, losers
+}
+
+// classic16 returns the classic 16-player double elimination on 2-seat
+// tables: 4 winners rounds, 6 losers rounds and the grand final.
+func classic16(t *testing.T) Plan {
+	t.Helper()
+	for _, p := range Enumerate(16, pool2(), EliminationDouble, 0).Plans {
+		if w, l := trackLens(p); w == 4 && l == 6 {
+			return p
+		}
+	}
+	t.Fatal("the classic 16-player double elimination must be enumerated")
+	return Plan{}
+}
+
+// TestStageCount pins the schedule length the «Раунды» chips count — the
+// rounds that run at the same time share a stage, as the bracket view's
+// columns do. The classic 16-player double elimination is 11 rounds in 8
+// stages: Верх 1; Верх 2 + Низ 1; Верх 3 + Низ 2; Верх 4 + Низ 3; Низ 4;
+// Низ 5; Низ 6; Финал — which is also the most games a player can play.
+func TestStageCount(t *testing.T) {
+	classic := classic16(t)
+	if len(classic.Rounds) != 11 || StageCount(classic) != 8 {
+		t.Fatalf("the classic 16-player double elimination must be 11 rounds in 8 stages, got %d in %d: %s",
+			len(classic.Rounds), StageCount(classic), describe(classic))
+	}
+	// The facet and the filter count stages, never the sum of both brackets.
+	dbl := Enumerate(16, pool2(), EliminationDouble, 0)
+	if slices.Contains(dbl.Facets.RoundCounts, 11) || !slices.Contains(dbl.Facets.RoundCounts, 8) {
+		t.Fatalf("facets must count stages: %v", dbl.Facets.RoundCounts)
+	}
+	eight := EnumerateFiltered(16, pool2(), PlanFilter{Eliminations: []string{EliminationDouble}, RoundCounts: []int{8}}, 0)
+	sawClassic := false
+	for _, p := range eight.Plans {
+		if StageCount(p) != 8 {
+			t.Fatalf("8-stage filter leaked a %d-stage plan: %s", StageCount(p), describe(p))
+		}
+		if p.CanonicalJSON() == classic.CanonicalJSON() {
+			sawClassic = true
+		}
+	}
+	if !sawClassic {
+		t.Fatalf("the 8-stage filter must keep the classic 16-player plan")
+	}
+
+	// Single elimination has one track: a stage per round. Every plan fits in
+	// at most as many stages as it has rounds.
+	pools := [][]GameCapacity{pool2(), pool4(), {{Min: 3, Max: 4}}}
+	for _, pool := range pools {
+		for _, elim := range []string{EliminationSingle, EliminationDouble} {
+			for _, p := range EnumerateFiltered(16, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap).Plans {
+				stages := StageCount(p)
+				if stages < 1 || stages > len(p.Rounds) {
+					t.Fatalf("%d/%v %s: %d stages for %d rounds: %s", 16, pool, elim, stages, len(p.Rounds), describe(p))
+				}
+				if p.Elimination == EliminationSingle && stages != len(p.Rounds) {
+					t.Fatalf("16/%v single: %d stages for %d rounds: %s", pool, stages, len(p.Rounds), describe(p))
+				}
+			}
+		}
+	}
+}
+
 func firstRoundSlots(p Plan) []int {
 	out := make([]int, 0, len(p.Rounds[0].Slots))
 	for _, s := range p.Rounds[0].Slots {
@@ -638,13 +714,14 @@ func TestEnumerateFilteredChips(t *testing.T) {
 		t.Fatalf("facets must follow the explored families: %v", got)
 	}
 
-	// Round-count filter: plans match, facets still describe the full space.
+	// Round-count filter keeps plans of the listed schedule stages, facets
+	// still describe the full space.
 	r2 := EnumerateFiltered(8, pool, PlanFilter{RoundCounts: []int{2}}, 0)
 	if len(r2.Plans) == 0 {
-		t.Fatalf("2-round plans must exist for 8/{2,3}")
+		t.Fatalf("2-stage plans must exist for 8/{2,3}")
 	}
 	for _, p := range r2.Plans {
-		if len(p.Rounds) != 2 {
+		if StageCount(p) != 2 {
 			t.Fatalf("round-count filter leaked: %s", describe(p))
 		}
 	}
