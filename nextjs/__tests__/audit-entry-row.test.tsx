@@ -69,10 +69,34 @@ describe("AuditEntryRow", () => {
         const resolveName: AuditNameResolver = (type, id) =>
             type === "user" && id === USER_ID ? { name: "Аня по доверенности Павел", authType: "delegated" } : undefined;
         const view = render(<AuditEntryRow entry={entry({})} resolveName={resolveName} />);
-        expect(view.text()).toContain("Павел Исанбаев изменил пользователя «Аня по доверенности Павел»");
-        // The acting account's mark, then the changed account's.
+        expect(view.text()).toContain("Павел Исанбаев изменил пользователя Аня по доверенности Павел");
+        // The acting account's mark, then the changed account's, which marks
+        // its name in place of quotes.
         expect(view.icons()).toEqual(["Вход через Google", "Вход по QR-коду, по доверенности"]);
+        expect(view.text()).not.toContain("«");
         expect(view.text()).not.toContain(USER_ID);
+        view.unmount();
+    });
+
+    // The line is a flex container: who and what as its separate items were
+    // held apart by its gap, over twice a word space, so the author read as
+    // followed by a double space. They are one run of text now, word spaces
+    // apart; the date alone stays an item of its own and wraps as a whole.
+    it.each([
+        { label: "a plain row", details: null },
+        {
+            label: "an expandable row",
+            details: { kind: "user-update", changes: { schema_version: 1, allow_editing: { from: false, to: true } } } as const,
+        },
+    ])("sets who and what a word space apart in $label", ({ details }) => {
+        const view = render(<AuditEntryRow entry={entry({ details })} />);
+        // The acting account's icon sits in its UserName, which sits in the
+        // summary, which sits in the line.
+        const summary = view.container.querySelector('[role="img"]')!.parentElement!.parentElement!;
+        const line = summary.parentElement!;
+        expect(summary.textContent).toBe(`Павел Исанбаев изменил пользователя ${USER_ID}`);
+        expect(line.children).toHaveLength(2);
+        expect(line.children[1].textContent).toContain("2026");
         view.unmount();
     });
 

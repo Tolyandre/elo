@@ -42,27 +42,28 @@ export function AuditEntryRow({
     // Unresolvable names (deleted entity, no list anywhere) degrade to the
     // plain entity id, rendered quietly after the summary.
     const entity = auditEntityName(entry, resolveEntityName);
+    // What the predicate acts on. An unresolvable name (deleted entity, no
+    // list anywhere) degrades to the plain entity id. A user account is named
+    // through `UserName` (ADR-43): the icon of its account type marks the
+    // name, which therefore takes no quotes — every other name does.
+    const target =
+        entity === undefined ? (
+            <span className="font-mono text-xs text-muted-foreground">{entry.entity_id}</span>
+        ) : entity.authType ? (
+            <UserName name={entity.name} authType={entity.authType} />
+        ) : (
+            `«${entity.name}»`
+        );
+    // Who, what and its object form one run of text, word spaces apart. As
+    // flex items of the line they were held apart by its gap — over twice a
+    // word space, so the author read as followed by a double space. The date
+    // stays a flex item of its own and wraps as a whole.
     const summary = (
-        <>
+        <span>
             <UserName name={entry.actor_name ?? ""} authType={entry.actor_auth_provider} className="font-medium" />{" "}
-            <span>
-                {auditPredicate(entry)}
-                {entity && (entity.authType ? (
-                    // A user account is named through `UserName` (ADR-43). The
-                    // quotes sit inside the name: a line may break before the
-                    // icon, never between the quotes and the name.
-                    <>
-                        {" "}
-                        <UserName name={`«${entity.name}»`} authType={entity.authType} />
-                    </>
-                ) : (
-                    ` «${entity.name}»`
-                ))}
-            </span>
-            {entity === undefined && (
-                <span className="font-mono text-xs text-muted-foreground">{entry.entity_id}</span>
-            )}
-        </>
+            {auditPredicate(entry)}{" "}
+            {target}
+        </span>
     );
     const meta = (
         <span className="text-sm text-muted-foreground">{formatDateTime(entry.created_at)}</span>

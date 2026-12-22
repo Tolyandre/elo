@@ -50,8 +50,9 @@ export type AuditNameResolver = (entityType: AuditEntityType, entityId: string) 
 
 /**
  * The row's predicate without the entity name: "создал игру", "добавил
- * партию", "изменил коллекцию игрока". The row appends the name itself in
- * quotes — a user account's is a `UserName`, not text.
+ * партию", "изменил коллекцию игрока". The row appends the name itself — in
+ * quotes, unless it is a user account's: that one is a `UserName`, which the
+ * icon of its account type marks in place of quotes.
  */
 export function auditPredicate(entry: AuditEntry): string {
     switch (entry.action) {
