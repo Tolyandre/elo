@@ -37,11 +37,12 @@ const (
 const (
 	// SeatDraw: a round-1 winners-track seat filled from the seeded draw.
 	SeatDraw = "draw"
-	// SeatBye: a not-yet-played remainder player — unseated in an earlier
-	// winners round (originally round 1), seated directly (from the draw
-	// tail) in the later winners round — or grand final — where he first
-	// plays. A played player never waits: a winners-round survivor plays the
-	// very next round, and a WB drop re-enters through the losers bracket.
+	// SeatBye: a not-yet-played remainder player of the first round, seated
+	// directly (from the draw tail) in winners round 2 — or in the grand
+	// final when the winners bracket had no second round — where he first
+	// plays. A bye costs exactly one round: nobody waits two, and a played
+	// player never waits at all — a winners-round survivor plays the very
+	// next round, and a WB drop re-enters through the losers bracket.
 	SeatBye = "bye"
 	// SeatSource: filled from a place of an earlier slot when it completes.
 	SeatSource = "source"
@@ -130,8 +131,10 @@ func (p Plan) CanonicalJSON() string {
 //   - every round has ≥ 1 slot of ≥ 2 seats, with advance uniform and
 //     advance < min seat count;
 //   - draw seats only in the plan's first round; bye seats only in winners
-//     round 2 or the grand final (the round-1 remainder fed forward — a
-//     player who has not yet played may wait, a played one may not);
+//     round 2 or the grand final — and in the grand final only when the
+//     winners bracket had no second round. A bye costs exactly one round: the
+//     first round's remainder plays the very next one, nobody starts in the
+//     third round;
 //   - no skipped rounds: every round seats every advancement place of the
 //     previous round of its own track, and the grand final additionally
 //     seats every advancement place of the last winners and last losers rounds
@@ -212,12 +215,15 @@ func (p Plan) Validate() error {
 						return fmt.Errorf("%w: draw seat outside round 1", ErrInvalidPlan)
 					}
 				case SeatBye:
-					// Bye seats are winners-track remainder players fed
-					// forward: winners rounds 2+ — or straight in the grand
-					// final when the merge happened first (WB+LB). The
-					// losers track and the plan's first round seat everyone.
-					if !(r.Track == TrackWinners && r.Index >= 2) && !(r.Track == TrackFinal && r.Index == 1) {
-						return fmt.Errorf("%w: bye seat outside winners rounds 2+ / final round 1", ErrInvalidPlan)
+					// A bye is the first round's remainder and costs exactly
+					// one round: it plays winners round 2, or the grand final
+					// when the winners bracket had no second round (the WB+LB
+					// merge right after round 1). The losers track and the
+					// plan's first round seat everyone.
+					byeRound := (r.Track == TrackWinners && r.Index == 2) ||
+						(r.Track == TrackFinal && trackLen[TrackWinners] == 1)
+					if !byeRound {
+						return fmt.Errorf("%w: bye seat outside winners round 2 / a grand final right after winners round 1", ErrInvalidPlan)
 					}
 				case SeatSource:
 					// A legacy document may omit source_slot; it reads as

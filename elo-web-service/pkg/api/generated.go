@@ -2217,7 +2217,7 @@ type PlanRound struct {
 // PlanRoundTrack defines model for PlanRound.Track.
 type PlanRoundTrack string
 
-// PlanSeat One seat's provenance: draw (round-1 winners seat, filled from the seeded draw), bye (the round-1 remainder, seated in winners round 2 or the grand final), or source (place source_place of the flat plan slot index source_slot).
+// PlanSeat One seat's provenance: draw (round-1 winners seat, filled from the seeded draw), bye (a first-round remainder player, seated in winners round 2 — or in the grand final when the winners bracket has no second round: a bye costs exactly one round, nobody waits two), or source (place source_place of the flat plan slot index source_slot).
 type PlanSeat struct {
 	Kind        PlanSeatKind `json:"kind"`
 	SourcePlace *int         `json:"source_place,omitempty"`

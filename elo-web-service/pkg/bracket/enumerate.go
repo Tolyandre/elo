@@ -126,18 +126,25 @@ type Facets struct {
 	AllRematches bool     `json:"all_rematches"`
 }
 
-// planHasByes reports whether any seat of the plan is a bye.
-func planHasByes(p Plan) bool {
+// planByeCount counts the bye seats of a plan — the players who skip the
+// first round.
+func planByeCount(p Plan) int {
+	byes := 0
 	for _, r := range p.Rounds {
 		for _, s := range r.Slots {
 			for _, seat := range s.Seats {
 				if seat.Kind == SeatBye {
-					return true
+					byes++
 				}
 			}
 		}
 	}
-	return false
+	return byes
+}
+
+// planHasByes reports whether any seat of the plan is a bye.
+func planHasByes(p Plan) bool {
+	return planByeCount(p) > 0
 }
 
 // planHasRematches reports whether some slot seats two or more players from
@@ -257,9 +264,10 @@ const (
 var trackRank = map[string]int{TrackWinners: 0, TrackLosers: 1, TrackFinal: 2}
 
 // Enumerate returns the valid bracket plans for one elimination family,
-// ordered deterministically: fewer rounds first, then fewer tables, then
-// larger slots, then canonical JSON. The search is iterative deepening over
-// the total round count, so the response head is exact even when truncated.
+// ordered deterministically: fewer rounds first, then fewer byes, then fewer
+// tables, then larger slots, then canonical JSON. The search is iterative
+// deepening over the total round count, so the response head is exact even
+// when truncated.
 func Enumerate(participants int, pool []GameCapacity, elimination string, cap int) Result {
 	return EnumerateFiltered(participants, pool, PlanFilter{Eliminations: []string{elimination}}, cap)
 }
@@ -391,12 +399,13 @@ type planKey struct {
 	p      Plan
 	canon  string
 	rounds int
+	byes   int
 	slots  int
 	seats  []int
 }
 
 func newPlanKey(p Plan) planKey {
-	k := planKey{p: p, canon: p.CanonicalJSON(), rounds: len(p.Rounds), seats: seatVector(p)}
+	k := planKey{p: p, canon: p.CanonicalJSON(), rounds: len(p.Rounds), byes: planByeCount(p), seats: seatVector(p)}
 	for _, r := range p.Rounds {
 		k.slots += len(r.Slots)
 	}
@@ -404,12 +413,20 @@ func newPlanKey(p Plan) planKey {
 }
 
 // planKeyLess is the documented response order: fewer rounds, then fewer
-// tables, then larger slots, then canonical JSON. Rounds here means every
-// round of the plan, both tracks counted — the compactness order, distinct
-// from the schedule stages the «Раунды» chips count (StageCount).
+// byes, then fewer tables, then larger slots, then canonical JSON. Rounds
+// here means every round of the plan, both tracks counted — the compactness
+// order, distinct from the schedule stages the «Раунды» chips count
+// (StageCount).
 func planKeyLess(a, b planKey) bool {
 	if a.rounds != b.rounds {
 		return a.rounds < b.rounds
+	}
+	// Fewer byes rank before fewer tables: the first round may open fewer
+	// tables than fit, so "fewer tables" alone would promote the bracket
+	// that seats the fewest players in round 1 (18 on 4-seat tables: one
+	// table and 14 byes before two tables and 10).
+	if a.byes != b.byes {
+		return a.byes < b.byes
 	}
 	if a.slots != b.slots {
 		return a.slots < b.slots
@@ -551,10 +568,13 @@ func minRoundsNeeded(t int) int {
 }
 
 // multisetsFor returns the candidate slot sets for n players: every multiset
-// of pool sizes seating exactly n, or — with allowRemainder (round 1 only) —
-// seating n−r with r < smallest size as the bye remainder. At least one slot
-// per round (a bye-only "round" never shrinks the field). Deterministic
-// order, memoized per (n, allowRemainder).
+// of pool sizes seating exactly n, or — with allowRemainder (the first round
+// only) — seating n−r and leaving r ≥ 1 unseated as byes. The first round may
+// open fewer tables than fit: the byes are whatever lets the rest of the
+// bracket seat exactly, the way a classic bracket pads its field (5 players
+// on 2-seat tables: one table and three byes, then everyone plays). At least
+// one slot per round (a bye-only "round" never shrinks the field).
+// Deterministic order, memoized per (n, allowRemainder).
 func (e *enumerator) multisetsFor(n int, allowRemainder bool) [][]int {
 	key := n * 2
 	if allowRemainder {
@@ -571,7 +591,7 @@ func (e *enumerator) multisetsFor(n int, allowRemainder bool) [][]int {
 			if len(cur) == 0 {
 				return
 			}
-			if remaining == 0 || (allowRemainder && remaining < e.sizes[0]) {
+			if remaining == 0 || (allowRemainder && remaining > 0) {
 				m := make([]int, len(cur))
 				copy(m, cur)
 				sort.Sort(sort.Reverse(sort.IntSlice(m)))
@@ -588,9 +608,29 @@ func (e *enumerator) multisetsFor(n int, allowRemainder bool) [][]int {
 		}
 	}
 	rec(0, n)
-	sort.Slice(out, func(a, b int) bool { return lessInts(out[a], out[b]) })
+	// Fewest byes first: the search spends its budget on the brackets that
+	// seat the most players in round 1 — the preference the response order
+	// expresses too (planKeyLess), and what keeps a wide-pool enumeration
+	// from burning its nodes on bye-heavy openings before the first plans
+	// surface.
+	sort.Slice(out, func(a, b int) bool {
+		if allowRemainder {
+			if ra, rb := n-seatTotal(out[a]), n-seatTotal(out[b]); ra != rb {
+				return ra < rb
+			}
+		}
+		return lessInts(out[a], out[b])
+	})
 	e.msMemo[key] = out
 	return out
+}
+
+func seatTotal(ms []int) int {
+	sum := 0
+	for _, k := range ms {
+		sum += k
+	}
+	return sum
 }
 
 func lessInts(a, b []int) bool {
@@ -603,37 +643,18 @@ func lessInts(a, b []int) bool {
 }
 
 // winnersMultisets returns the candidate slot sets for a winners round over
-// pool that leave nobody played unseated: the round's unseated tail may only
-// be the not-yet-played bye remainder, so a multiset qualifies when it seats
-// at least the pool's played (source) prefix. A winners-round survivor may
-// never wait — that would let a player skip a round; waiting is reserved for
-// byes (players who have not started) and for WB drops falling to the LB.
+// pool. A bye costs exactly one round: the first round (nobody has played
+// yet) may leave players unseated as byes, and every later round must seat
+// the whole pool — the byes play winners round 2 like every survivor, and a
+// survivor plays the very next round. Beyond that, waiting is reserved for
+// WB drops falling to the losers bracket.
 func (e *enumerator) winnersMultisets(pool []seatRef) [][]int {
-	played := 0
 	for _, ref := range pool {
 		if ref.kind == SeatSource {
-			played++
+			return e.multisetsFor(len(pool), false)
 		}
 	}
-	all := e.multisetsFor(len(pool), true)
-	if played == 0 {
-		return all
-	}
-	out := make([][]int, 0, len(all))
-	for _, ms := range all {
-		if seatTotal(ms) >= played {
-			out = append(out, ms)
-		}
-	}
-	return out
-}
-
-func seatTotal(ms []int) int {
-	sum := 0
-	for _, k := range ms {
-		sum += k
-	}
-	return sum
+	return e.multisetsFor(len(pool), true)
 }
 
 // buildRound seats pool refs into the candidate slot set ms (slot-ordered)
@@ -642,10 +663,10 @@ func seatTotal(ms []int) int {
 // advancing pool (refs into this round, then the carried remainder), and the
 // drop pool (places > advance).
 //
-// The unseated remainder is carried into the next round verbatim. It may
-// only contain not-yet-played refs (the bye remainder — see
-// winnersMultisets): they are drawn directly at start, encoded as bare bye
-// seats.
+// Only the first round leaves a remainder (see winnersMultisets). It is
+// carried into the next round verbatim and seated there: the players are
+// drawn directly at start and encoded as bare bye seats — nobody waits a
+// second round.
 func buildRound(rid int, pool []seatRef, ms []int, p int) (builtRound, []seatRef, []seatRef) {
 	r := builtRound{
 		rid:     rid,
@@ -666,7 +687,7 @@ func buildRound(rid int, pool []seatRef, ms []int, p int) (builtRound, []seatRef
 			drops = append(drops, seatRef{kind: SeatSource, rid: rid, pos: i, place: place})
 		}
 	}
-	for _, ref := range pool[off:] { // the unseated remainder waits
+	for _, ref := range pool[off:] { // the first round's remainder: byes
 		if ref.kind == SeatSource {
 			// winnersMultisets' guarantee; a violation is a bug, not input.
 			panic("bracket: a played player cannot wait — a winners round must seat every survivor")
@@ -678,9 +699,9 @@ func buildRound(rid int, pool []seatRef, ms []int, p int) (builtRound, []seatRef
 }
 
 // singleDFS plays winners-track rounds (no losers bracket) down to one
-// player; the round that produces the champion is the grand final. Winners
-// rounds may leave an unseated bye remainder — unplayed players only; a
-// survivor always plays the very next round.
+// player; the round that produces the champion is the grand final. Only the
+// first round may leave a bye remainder, and it plays the very next round;
+// a survivor always plays the very next round too.
 func (e *enumerator) singleDFS(pool []seatRef, rounds []builtRound, wIdx, depthLeft int) {
 	if e.overBudget() {
 		return
@@ -707,21 +728,24 @@ func (e *enumerator) singleDFS(pool []seatRef, rounds []builtRound, wIdx, depthL
 }
 
 // doubleDFS explores the (winners, losers) state space: run a winners round
-// (only the unplayed remainder waits as byes — a survivor never skips a
-// round), run a losers round when the LB pool seats exactly (LB
-// non-advancing players are out), or — once both tracks are exhausted — merge
-// into the final track. The merge is the traditional grand final: the WB
-// must be finished (no winners round can seat its survivors any more) and
-// the LB must be down to its winner set (lbResolved) — a WB drop that the LB
-// could never seat dead-ends the branch instead of skipping into the final.
-// Both "run LB now" and "run WB next" branches are explored (ADR-26).
+// (only the first round's remainder waits as byes, and it plays the next
+// winners round — a survivor never skips a round), run a losers round when
+// the LB pool seats exactly (LB non-advancing players are out), or — once
+// both tracks are exhausted — merge into the final track. The merge is the
+// traditional grand final: the WB must be finished (no winners round can
+// seat its survivors any more) and the LB must be down to its winner set
+// (lbResolved) — a WB drop that the LB could never seat dead-ends the branch
+// instead of skipping into the final. A bye may reach the final this way
+// only when the winners bracket had no second round at all, so it still
+// cost the player exactly one round. Both "run LB now" and "run WB next"
+// branches are explored (ADR-26).
 func (e *enumerator) doubleDFS(wpool, lpool []seatRef, rounds []builtRound, wIdx, lIdx, depthLeft int) {
 	if e.overBudget() {
 		return
 	}
 	nw, nl := len(wpool), len(lpool)
-	// A winners round is possible whenever a slot set seats all survivors;
-	// the unplayed remainder waits as byes.
+	// A winners round is possible whenever a slot set seats the whole pool —
+	// survivors and byes alike past the first round.
 	wPossible := len(e.winnersMultisets(wpool)) > 0
 	total := nw + nl
 
@@ -742,8 +766,8 @@ func (e *enumerator) doubleDFS(wpool, lpool []seatRef, rounds []builtRound, wIdx
 
 	rid := len(rounds)
 
-	// Winners round: seat pool-sized tables; only unplayed players may be
-	// left unseated (they wait as byes).
+	// Winners round: seat pool-sized tables; only the first round may leave
+	// players unseated (they wait as byes and play the next one).
 	if wPossible {
 		for _, ms := range e.winnersMultisets(wpool) {
 			for p := 1; p < ms[len(ms)-1]; p++ {

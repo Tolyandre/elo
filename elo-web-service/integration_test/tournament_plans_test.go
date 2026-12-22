@@ -101,8 +101,7 @@ func TestTournament_BracketPlans(t *testing.T) {
 	}
 
 	// The elimination chip narrows the list; the flagship single-elim plan
-	// (4+4 advance-2 → final 4 advance-1) heads it — longer bye-grinding
-	// shapes follow.
+	// (4+4 advance-2 → final 4 advance-1) heads it — the other shapes follow.
 	w = doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single", admin, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("bracket-plans?elimination=single: %d %s", w.Code, w.Body.String())

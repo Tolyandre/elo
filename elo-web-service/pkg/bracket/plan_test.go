@@ -147,6 +147,19 @@ func TestValidateRejectsBrokenStructures(t *testing.T) {
 		"empty round": {Elimination: EliminationSingle, Rounds: []PlanRound{
 			trnd(TrackWinners, 1, 1),
 		}},
+		// A bye costs exactly one round (TestUnfairByeShapesAreRejected covers
+		// the enumerated side).
+		"bye waiting through winners round 2 into the grand final": {Elimination: EliminationSingle, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 1, tslot(drawSeat(), drawSeat()), tslot(drawSeat(), drawSeat())),
+			trnd(TrackWinners, 2, 1, tslot(srcSeat(0, 1), srcSeat(1, 1))),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(2, 1), byeSeat())),
+		}},
+		"bye seat in winners round 3": {Elimination: EliminationSingle, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 3, tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat())),
+			trnd(TrackWinners, 2, 2, tslot(srcSeat(0, 1), srcSeat(0, 2), srcSeat(0, 3))),
+			trnd(TrackWinners, 3, 2, tslot(srcSeat(1, 1), srcSeat(1, 2), byeSeat())),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(2, 1), srcSeat(2, 2))),
+		}},
 	}
 	for name, p := range cases {
 		if err := p.Validate(); err == nil {

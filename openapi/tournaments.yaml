@@ -288,8 +288,9 @@ TournamentBracketPlans:
       condition. Facets describe the option space of the explored families
       ignoring the display filters, so chips never lose options. Plans come
       in order of compactness — fewer rounds first (every round of the plan,
-      both brackets counted), then fewer tables, then larger slots — which is
-      not the schedule length the `rounds` chips count; truncated
+      both brackets counted), then fewer byes, then fewer tables, then larger
+      slots — which is not the schedule length the `rounds` chips count;
+      truncated
       reports that the cap (or the exploration budget) cut a pathological
       explosion (the returned head still follows the order).
     security:
@@ -679,8 +680,10 @@ PlanSeat:
   type: object
   description: >-
     One seat's provenance: draw (round-1 winners seat, filled from the seeded
-    draw), bye (the round-1 remainder, seated in winners round 2 or the grand
-    final), or source (place source_place of the flat plan slot index
+    draw), bye (a first-round remainder player, seated in winners round 2 —
+    or in the grand final when the winners bracket has no second round: a
+    bye costs exactly one round, nobody waits two), or source (place
+    source_place of the flat plan slot index
     source_slot).
   properties:
     kind:

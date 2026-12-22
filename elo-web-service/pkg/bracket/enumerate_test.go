@@ -102,8 +102,8 @@ func TestEnumerateSingle8Pool4Flagship(t *testing.T) {
 	if len(res.Plans) == 0 {
 		t.Fatalf("8/{{4}} single must be feasible")
 	}
-	// The flagship plan (fewest rounds) heads the documented order; longer
-	// bye-grinding shapes follow.
+	// The flagship plan (fewest rounds) heads the documented order; the other
+	// shapes follow.
 	p := res.Plans[0]
 	if err := p.Validate(); err != nil {
 		t.Fatalf("enumerated plan invalid: %v", err)
@@ -211,53 +211,126 @@ func TestEnumerateMixedSeatSets(t *testing.T) {
 	}
 }
 
-func TestByesInWinnersRounds(t *testing.T) {
-	// 5 players, 4-seat pool: 4 seated + 1 bye; the bye plays winners round 2
-	// (here the grand final) without a table of their own in round 1.
-	res := Enumerate(5, pool4(), EliminationSingle, 0)
-	if len(res.Plans) == 0 {
-		t.Fatalf("5/{{4}} must be feasible (4 + bye)")
+// TestByeCostsOneRound pins the bye rule on every enumerated plan: a bye is
+// the first round's remainder and plays the very next round — winners round
+// 2, or the grand final when the winners bracket had no second round. Nobody
+// starts in the third round. (The original design let the remainder wait
+// through any number of winners rounds: 18 players on 4-seat tables got two
+// byes straight into the grand final, which was the reported unfairness.)
+// For a fair bracket to exist the first round may open fewer tables than
+// fit — 5 players on 2-seat tables play the classic one table and three
+// byes, then everyone — which also makes strict pools feasible at sizes
+// that had no bracket at all.
+func TestByeCostsOneRound(t *testing.T) {
+	pools := [][]GameCapacity{pool2(), {{Min: 3, Max: 3}}, pool4(), {{Min: 2, Max: 3}}, {{Min: 3, Max: 4}}}
+	for _, pool := range pools {
+		for n := 2; n <= 18; n++ {
+			for _, elim := range []string{EliminationSingle, EliminationDouble} {
+				for _, p := range EnumerateFiltered(n, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap).Plans {
+					if err := p.Validate(); err != nil {
+						t.Fatalf("%d/%v %s: enumerated plan invalid: %v\n%s", n, pool, elim, err, describe(p))
+					}
+					winners, seated := 0, 0
+					for _, s := range p.Rounds[0].Slots {
+						seated += s.SeatCount
+					}
+					for _, r := range p.Rounds {
+						if r.Track == TrackWinners {
+							winners++
+						}
+						for _, s := range r.Slots {
+							for _, seat := range s.Seats {
+								if seat.Kind != SeatBye {
+									continue
+								}
+								playsNext := (r.Track == TrackWinners && r.Index == 2) ||
+									(r.Track == TrackFinal && winners == 1)
+								if !playsNext {
+									t.Fatalf("%d/%v %s: a bye starts in %s round %d — it must play right after the first round: %s",
+										n, pool, elim, r.Track, r.Index, describe(p))
+								}
+							}
+						}
+					}
+					// The byes are exactly the first round's remainder.
+					if seated+planByeCount(p) != n {
+						t.Fatalf("%d/%v %s: round 1 seats %d and %d byes ≠ %d participants: %s",
+							n, pool, elim, seated, planByeCount(p), n, describe(p))
+					}
+				}
+			}
+		}
 	}
-	for _, p := range res.Plans {
-		if err := p.Validate(); err != nil {
-			t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(p))
+
+	// The classic 5-player bracket on 2-seat tables — and the only one.
+	five := Enumerate(5, pool2(), EliminationSingle, 0)
+	if len(five.Plans) != 1 {
+		t.Fatalf("5/{{2}} single must offer exactly the classic bracket, got %d", len(five.Plans))
+	}
+	p := five.Plans[0]
+	if len(p.Rounds) != 3 || len(p.Rounds[0].Slots) != 1 || len(p.Rounds[1].Slots) != 2 ||
+		p.Rounds[0].Track != TrackWinners || p.Rounds[1].Track != TrackWinners || p.Rounds[2].Track != TrackFinal ||
+		planByeCount(p) != 3 {
+		t.Fatalf("5/{{2}} single must be one table + 3 byes, two tables, final: %s", describe(p))
+	}
+	round2 := p.Rounds[1]
+	if round2.Slots[0].Seats[1].Kind != SeatBye || round2.Slots[1].Seats[0].Kind != SeatBye || round2.Slots[1].Seats[1].Kind != SeatBye {
+		t.Fatalf("the three byes must play winners round 2: %+v", round2.Slots)
+	}
+	for _, seat := range p.Rounds[2].Slots[0].Seats {
+		if seat.Kind != SeatSource {
+			t.Fatalf("the final seats the two round-2 winners, got %+v", seat)
 		}
-		for ri, r := range p.Rounds {
-			for _, s := range r.Slots {
-				for _, seat := range s.Seats {
-					if seat.Kind != SeatBye {
-						continue
-					}
-					// Bye seats feed forward into later winners rounds or
-					// the grand final; round 1 seats the draw and the
-					// losers track seats everyone exactly.
-					if ri == 0 || r.Track == TrackLosers {
-						t.Fatalf("bye seat in round 1 / losers track: %s", describe(p))
-					}
-				}
-			}
+	}
+	// A strict 2-seat pool used to have no bracket at 6, 10, 11, 12, 14…
+	for _, n := range []int{6, 10, 11, 12, 14} {
+		if res := Enumerate(n, pool2(), EliminationSingle, 1); len(res.Plans) != 1 {
+			t.Fatalf("%d/{{2}} single must be feasible with fair byes", n)
 		}
-		// The bye must appear exactly once, fed forward.
-		byes := 0
-		for _, r := range p.Rounds {
-			for _, s := range r.Slots {
-				for _, seat := range s.Seats {
-					if seat.Kind == SeatBye {
-						byes++
-					}
-				}
-			}
-		}
-		if byes != 1 {
-			t.Fatalf("exactly one bye seat expected, got %d: %s", byes, describe(p))
-		}
+	}
+
+	// 18 on strictly 4-seat tables: four full tables strand two survivors no
+	// table seats, so round 1 opens two tables and the ten byes all play
+	// round 2. Fewer byes rank before fewer tables — the one-table,
+	// fourteen-bye bracket follows instead of leading.
+	res := Enumerate(18, pool4(), EliminationSingle, 2)
+	if len(res.Plans) != 2 {
+		t.Fatalf("18/{{4}} single must offer plans, got %d", len(res.Plans))
+	}
+	if first := res.Plans[0]; len(first.Rounds[0].Slots) != 2 || planByeCount(first) != 10 ||
+		len(first.Rounds[1].Slots) != 4 || first.Rounds[1].Track != TrackWinners {
+		t.Fatalf("18/{{4}} single must lead with two tables and ten byes playing round 2: %s", describe(first))
+	}
+	if second := res.Plans[1]; len(second.Rounds[0].Slots) != 1 || planByeCount(second) != 14 {
+		t.Fatalf("the fourteen-bye bracket must rank second: %s", describe(second))
 	}
 }
 
-// TestStrictPool18Feasible pins the case that motivated winners-round byes:
+// TestUnfairByeShapesAreRejected pins the shapes the bye rule took away: a
+// bye that waits through winners round 2 and starts in the grand final, or
+// is seated in winners round 3, is neither a valid document nor offered.
+func TestUnfairByeShapesAreRejected(t *testing.T) {
+	// The old 18-on-4-seat shape: 4×4 → 1 with two byes, round 2 seats only
+	// the four winners, the two byes surface in the grand final.
+	grinding := Plan{Elimination: EliminationSingle, Rounds: []PlanRound{
+		trnd(TrackWinners, 1, 1, tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat()),
+			tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat()),
+			tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat()),
+			tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat())),
+		trnd(TrackWinners, 2, 2, tslot(srcSeat(0, 1), srcSeat(1, 1), srcSeat(2, 1), srcSeat(3, 1))),
+		trnd(TrackFinal, 1, 1, tslot(srcSeat(4, 1), srcSeat(4, 2), byeSeat(), byeSeat())),
+	}}
+	if err := grinding.Validate(); err == nil {
+		t.Fatalf("byes waiting through winners round 2 must be rejected")
+	}
+	if OffersPlan(18, pool4(), EliminationSingle, grinding) {
+		t.Fatalf("the bye-grinding 18/{{4}} shape must not be offered")
+	}
+}
+
+// TestStrictPool18Feasible pins the case that once motivated waiting byes:
 // 18 players with a strictly 4-seat game must offer single- and double-
-// elimination plans (round 1 seats 4×4 + 2 byes; the byes keep waiting until
-// the survivors seat exactly again).
+// elimination plans — with every bye playing winners round 2.
 func TestStrictPool18Feasible(t *testing.T) {
 	for _, elim := range []string{EliminationSingle, EliminationDouble} {
 		res := Enumerate(18, pool4(), elim, 0)
@@ -691,8 +764,8 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	if got := both.Facets.Eliminations; len(got) != 2 || got[0] != EliminationDouble || got[1] != EliminationSingle {
 		t.Fatalf("facets eliminations: %v", got)
 	}
-	// Round 1 may seat n−1 and leave the remainder as a bye, so both
-	// bye-carrying and exact plans exist here.
+	// Round 1 may open fewer tables than fit — the remainder plays round 2 as
+	// byes — so both bye-carrying and exact plans exist here.
 	if !both.Facets.HasByes || both.Facets.AllByes {
 		t.Fatalf("facets byes: has=%v all=%v", both.Facets.HasByes, both.Facets.AllByes)
 	}
@@ -801,9 +874,11 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 
 	// Advance-2 selection on a pool that can seat it (4+4 → 2, 4 → 2, final):
 	// the plan the facet promises must survive, and nothing else may leak.
-	all24 := EnumerateFiltered(8, pool24, PlanFilter{}, DefaultPlanCap)
+	// Single elimination only: its 13 plans fit the cap, the double family's
+	// 293 do not.
+	all24 := EnumerateFiltered(8, pool24, PlanFilter{Eliminations: []string{EliminationSingle}}, DefaultPlanCap)
 	if all24.Truncated {
-		t.Fatalf("8/{2,4} must fit the default cap")
+		t.Fatalf("8/{2,4} single must fit the default cap")
 	}
 	var p2Plan *Plan
 	for i := range all24.Plans {
@@ -823,7 +898,7 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 	if p2Plan == nil {
 		t.Fatalf("facets promise advance 2 but no 8/{2,4} plan advances two everywhere non-final")
 	}
-	p2 := EnumerateFiltered(8, pool24, PlanFilter{Advances: []int{2}}, 0)
+	p2 := EnumerateFiltered(8, pool24, PlanFilter{Eliminations: []string{EliminationSingle}, Advances: []int{2}}, 0)
 	kept := false
 	for _, p := range p2.Plans {
 		for _, r := range p.Rounds[:len(p.Rounds)-1] {
@@ -870,9 +945,9 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 // planSkipViolations checks a plan document for skipped rounds, independently
 // of Validate: every round's advancement places must be seated by the next
 // round of the same track — or, for a track's last round, by the grand
-// final. Byes (players who have not started) and WB drops (through the
-// losers bracket) are the only seats allowed to skip a round; advancement
-// places are neither.
+// final. Byes (the first round's remainder, playing round 2) and WB drops
+// (through the losers bracket) are the only seats allowed to skip a round;
+// advancement places are neither.
 func planSkipViolations(p Plan) []string {
 	type roundShape struct {
 		track                 string
@@ -925,12 +1000,12 @@ func planSkipViolations(p Plan) []string {
 
 // TestWinnersNeverSkipARound pins the no-skip rule on every enumerated plan:
 // a player who has played a round plays the very next round of his track,
-// and the grand final seats the survivors of both tracks. Only not-yet-
-// played players (byes) may wait in the winners track, and only WB drops may
-// sit a round out by falling to the losers bracket. The reported repro —
-// 6 players on a 3–4-seat pool where winners round 2 seats three of the four
-// round-1 winners and the fourth resurfaces in the grand final — must not be
-// offered.
+// and the grand final seats the survivors of both tracks. Only the first
+// round's byes may sit a round out in the winners track (exactly one), and
+// only WB drops may sit a round out by falling to the losers bracket. The
+// reported repro — 6 players on a 3–4-seat pool where winners round 2 seats
+// three of the four round-1 winners and the fourth resurfaces in the grand
+// final — must not be offered.
 func TestWinnersNeverSkipARound(t *testing.T) {
 	pool34 := []GameCapacity{{Min: 3, Max: 3}, {Min: 4, Max: 4}}
 	pool23 := []GameCapacity{{Min: 2, Max: 2}, {Min: 3, Max: 3}}
@@ -982,13 +1057,22 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 		t.Fatalf("6/{{3,4}} single must seat all four round-1 winners in the final: %v", shapes)
 	}
 
-	// A strict 2-seat pool flips from skip-feasible to infeasible at n=6:
-	// round 1 seats three tables, but round 2 cannot seat all three winners
-	// (n=7 works — the odd player out is a round-1 bye, a player who has not
-	// started).
-	if res := Enumerate(6, []GameCapacity{{Min: 2, Max: 2}}, EliminationSingle, 0); len(res.Plans) != 0 {
-		t.Fatalf("6/{{2}} single must have no plans — seating every round-1 winner is impossible:\n%s",
-			describe(res.Plans[0]))
+	// A strict 2-seat pool shows both sides of the rule at n=6. Three
+	// round-1 tables strand the third winner — no 2-seat round can seat all
+	// three. The classic bracket is offered instead: two tables and two
+	// byes, then the four winners and byes all play round 2 (n=7 works with
+	// three tables: the odd player out is a round-1 bye).
+	six := Enumerate(6, []GameCapacity{{Min: 2, Max: 2}}, EliminationSingle, 0)
+	if len(six.Plans) == 0 {
+		t.Fatalf("6/{{2}} single must be feasible — two tables and two byes")
+	}
+	for _, p := range six.Plans {
+		if bad := planSkipViolations(p); len(bad) > 0 {
+			t.Fatalf("6/{{2}} single: skipped rounds %v:\n%s", bad, describe(p))
+		}
+		if len(p.Rounds[0].Slots) != 2 || planByeCount(p) != 2 {
+			t.Fatalf("6/{{2}} single must open two tables with two byes: %s", describe(p))
+		}
 	}
 	seven := Enumerate(7, []GameCapacity{{Min: 2, Max: 2}}, EliminationSingle, 0)
 	if len(seven.Plans) == 0 {

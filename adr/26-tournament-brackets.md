@@ -14,6 +14,12 @@ not even monotone in duration — a 9-round plan could outlast an 11-round
 one.) The plan list's order still counts every round: it is a compactness
 order, not a length.
 
+Amended (fair byes): **a bye costs exactly one round.** The first round's
+remainder plays the very next winners round — nobody skips two rounds and
+starts in the third — and to keep a fair bracket in reach, the first round
+may open fewer tables than fit (the classic bracket's padding; see Bracket
+shape enumeration). Plans order by fewer byes before fewer tables.
+
 Revises ADR-04 (which ADR-27 supersedes: camps are arenas now, and
 `tournaments` means brackets only). Backend first; the UI plan is part of
 this document and ships after the backend phases. Depends on ADR-27
@@ -190,20 +196,29 @@ shape up front — nothing is generated lazily later.
 For a round with `n` players the enumerator lists candidate slot sets —
 multisets of seat sizes drawn from the pool's capacities:
 
-- `⌊n/k⌋` slots of `k` players for every pool size `k`, remainder as bye;
-- mixed variants: `⌊n/k⌋` slots of `k` plus combinations of smaller pool
-  sizes (e.g. `n = 8`, pool `{2,3}`: `3+3+2`; `n = 11`, pool `{3,4}`:
-  `4+4+3`);
-- a **bye** (the unseated remainder) is allowed in **every winners-track
-  round**, but only for players **who have not played yet** (the round-1
-  remainder waiting forward): a player who has already played a round must
-  play the very next one — sitting a round out is reserved for byes and for
-  WB drops falling to the losers bracket. This is what makes strict single-
-  size pools work at all (18 players on 4-seat tables: 4×4 + 2 byes, again
-  4 + 2 byes, until the survivors seat exactly) — and what rules out
-  mid-bracket skips (a round winner resurfacing after a skipped round; if a
-  shape cannot seat every survivor, it is not offered at all). Losers-track
-  rounds and the grand final must seat everyone exactly (`⌊n/k⌋·k = n`);
+- `⌊n/k⌋` slots of `k` players for every pool size `k`, and mixed variants
+  (e.g. `n = 8`, pool `{2,3}`: `3+3+2`; `n = 11`, pool `{3,4}`: `4+4+3`);
+- every round seats the whole field exactly — except the **first**, which
+  may open fewer tables than fit and leave the rest as **byes**;
+- **a bye costs exactly one round.** The first round's byes play the very
+  next winners round — or the grand final when the winners bracket has no
+  second round — and nobody waits two rounds. How many tables the first
+  round opens is whatever lets the rest of the bracket seat exactly, the way
+  a classic bracket pads its field: 5 players on 2-seat tables play one
+  table and three byes, then everyone. This is what makes strict
+  single-size pools work fairly (18 players on 4-seat tables: two tables and
+  ten byes, then sixteen, then the final) — and what rules out mid-bracket
+  skips (a round winner resurfacing after a skipped round; if a shape cannot
+  seat every survivor, it is not offered at all). Losers-track rounds and
+  the grand final seat everyone exactly;
+
+  (The original design let the remainder wait through any number of winners
+  rounds — 18 players on 4-seat tables got 4×4 + 2 byes, again 4 + 2 byes —
+  and kept it below the smallest table size. It was dropped: a bye could
+  skip two rounds and start in the third, and the size cap left strict
+  pools with no bracket at all at the likes of 6 or 10 players on 2-seat
+  tables.)
+
 - a seat size is only usable if some pool game fits it; if the pool has no
   game for a candidate set, that candidate is not offered.
 
@@ -252,9 +267,9 @@ columns use): for single elimination a stage per round, for WB + LB the
 rounds that run side by side share one. Plans come ordered
 deterministically (fewer rounds first — every round of the plan, both
 brackets counted: a compactness order, not the schedule length — then fewer
-tables, then larger slots), truncated for pathological explosions (wide
-pools, large n; the cap and truncation flag are part of the response). The
-organizer can tweak the pool and refetch.
+byes, then fewer tables, then larger slots), truncated for pathological
+explosions (wide pools, large n; the cap and truncation flag are part of the
+response). The organizer can tweak the pool and refetch.
 
 **Start.** `POST /tournaments/{id}/start` takes the chosen plan, validates
 it against a fresh enumeration of the plan's own family (the submitted plan
@@ -599,7 +614,7 @@ intentionally an empty page in the gap).
    `plan`, new tables, `audit_log` entity-type widening), pool CRUD,
    registration endpoints, OpenAPI regeneration.
 2. **Plan enumerator.** Pure function + unit tests (seat multisets, uniform
-   promotion bounds, bye seats for not-yet-played players only / no skipped
+   promotion bounds, byes that play the very next round / no skipped
    rounds, WB/LB state search, plan cap and
    ordering, the `n = 2` case needing a 2-seat game).
 3. **Start + generation.** Plan validation against fresh enumeration,

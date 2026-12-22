@@ -277,12 +277,11 @@ func TestTournament_StartMaterializesBracket(t *testing.T) {
 	_ = players
 }
 
-// TestTournament_StartCarriedWinner pins the reported regression: 6 players on
-// a strict 2-seat pool — round 2 seats two of the three round-1 winners, the
-// third waits that round and plays the grand final. The listed plan must feed
-// the final from round-1 slot 3 (a source seat, not an anonymous bye), and the
-// start must materialize without overdrawing the seeded draw (the anonymized
-// bye used to draw a seventh participant and panic 500).
+// TestTournament_StartByeRemainder drives the start on the classic 5-player
+// bracket of a strict 2-seat pool: round 1 opens one table, the other three
+// players are byes, and all four play round 2 — a bye costs exactly one
+// round. The start must materialize the byes without overdrawing the seeded
+// draw (an anonymized bye once drew a sixth participant and panicked 500).
 func TestTournament_StartByeRemainder(t *testing.T) {
 	pool, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -304,8 +303,9 @@ func TestTournament_StartByeRemainder(t *testing.T) {
 	}
 
 	// The shape picker's list for this setup: exactly one single-elim plan —
-	// 2+2 with a round-1 bye that waits through round 2 and starts in the
-	// grand final (a not-yet-played player may wait; a played one may not).
+	// one table and three byes, then two tables, then the final. (2+2 with a
+	// bye that waits through round 2 used to be offered instead, and the bye
+	// started in the grand final.)
 	w := doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single", admin, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("bracket-plans: %d %s", w.Code, w.Body.String())
@@ -335,11 +335,11 @@ func TestTournament_StartByeRemainder(t *testing.T) {
 		t.Fatalf("rounds: %d", len(br.Data.Rounds))
 	}
 	r1, r2, final := br.Data.Rounds[0], br.Data.Rounds[1], br.Data.Rounds[2]
-	if len(r1.Slots) != 2 || len(r2.Slots) != 1 || len(final.Slots) != 1 || final.Track != "final" {
+	if len(r1.Slots) != 1 || len(r2.Slots) != 2 || len(final.Slots) != 1 || final.Track != "final" {
 		t.Fatalf("shape: %+v %+v %+v", r1, r2, final)
 	}
 
-	// The draw seats 4 participants in round 1; the 5th waits as the bye.
+	// Round 1 seats two drawn participants at the one open table.
 	seen := map[string]bool{}
 	for _, slot := range r1.Slots {
 		if slot.Status != "playing" {
@@ -352,43 +352,50 @@ func TestTournament_StartByeRemainder(t *testing.T) {
 			seen[*seat.PlayerId] = true
 		}
 	}
-	if len(seen) != 4 {
-		t.Fatalf("round 1 must seat 4 distinct participants, got %d", len(seen))
+	if len(seen) != 2 {
+		t.Fatalf("round 1 must seat 2 distinct participants, got %d", len(seen))
 	}
 
-	// Round 2 seats exactly the two round-1 winners — no waiting survivor.
-	if r2.Slots[0].Status != "waiting" {
-		t.Fatalf("round 2 must wait: %+v", r2.Slots[0])
-	}
-	r2Sources := map[string]bool{}
-	for _, seat := range r2.Slots[0].Seats {
-		if seat.PlayerId != nil || seat.SourceSlotId == nil {
-			t.Fatalf("round-2 seat must wait on a source: %+v", seat)
+	// Round 2 seats the round-1 winner and all three byes — a bye plays the
+	// very next round; every slot still waits on that winner.
+	byes, sources := 0, 0
+	for _, slot := range r2.Slots {
+		if slot.Status != "waiting" {
+			t.Fatalf("round 2 must wait on the round-1 winner: %+v", slot)
 		}
-		r2Sources[*seat.SourceSlotId] = true
-	}
-	if len(r2Sources) != 2 || !r2Sources[r1.Slots[0].Id] || !r2Sources[r1.Slots[1].Id] {
-		t.Fatalf("round 2 must be fed by both round-1 slots: %+v", r2.Slots[0].Seats)
-	}
-
-	// The grand final waits on the round-2 winner and seats the bye — the
-	// participant who has not played yet starts right here.
-	finalBye := 0
-	for _, seat := range final.Slots[0].Seats {
-		if seat.SourceSlotId != nil {
-			continue
+		for _, seat := range slot.Seats {
+			if seat.SourceSlotId != nil {
+				if *seat.SourceSlotId != r1.Slots[0].Id {
+					t.Fatalf("round 2 must be fed by the round-1 table: %+v", seat)
+				}
+				sources++
+				continue
+			}
+			if seat.PlayerId == nil {
+				t.Fatalf("round-2 bye seat must be drawn: %+v", seat)
+			}
+			byes++
+			seen[*seat.PlayerId] = true
 		}
-		if seat.PlayerId == nil {
-			t.Fatalf("final bye seat must be drawn: %+v", seat)
-		}
-		finalBye++
-		seen[*seat.PlayerId] = true
 	}
-	if finalBye != 1 {
-		t.Fatalf("the final must seat exactly one bye seat, got %d: %+v", finalBye, final.Slots[0].Seats)
+	if sources != 1 || byes != 3 {
+		t.Fatalf("round 2 must seat the winner and three byes, got %d sources and %d byes: %+v",
+			sources, byes, r2.Slots)
 	}
 	if len(seen) != 5 {
 		t.Fatalf("the draw must seat all 5 participants exactly once, got %d distinct", len(seen))
+	}
+
+	// The final waits on both round-2 winners — no bye starts here.
+	fedBy := map[string]bool{}
+	for _, seat := range final.Slots[0].Seats {
+		if seat.SourceSlotId == nil {
+			t.Fatalf("the final must seat only round-2 winners, got %+v", seat)
+		}
+		fedBy[*seat.SourceSlotId] = true
+	}
+	if len(fedBy) != 2 || !fedBy[r2.Slots[0].Id] || !fedBy[r2.Slots[1].Id] {
+		t.Fatalf("the final must be fed by both round-2 tables: %+v", final.Slots[0].Seats)
 	}
 }
 

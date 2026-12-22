@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * Enumerate the valid bracket shapes for the current participant count and pool
-         * @description Editor only. A pure function of (participant count, game pool, elimination families) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. The query parameters carry the shape picker's chip selection: the families to explore plus the display filters, and the response cap applies after them — it is always the first `cap` plans of the current condition. Facets describe the option space of the explored families ignoring the display filters, so chips never lose options. Plans come in order of compactness — fewer rounds first (every round of the plan, both brackets counted), then fewer tables, then larger slots — which is not the schedule length the `rounds` chips count; truncated reports that the cap (or the exploration budget) cut a pathological explosion (the returned head still follows the order).
+         * @description Editor only. A pure function of (participant count, game pool, elimination families) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. The query parameters carry the shape picker's chip selection: the families to explore plus the display filters, and the response cap applies after them — it is always the first `cap` plans of the current condition. Facets describe the option space of the explored families ignoring the display filters, so chips never lose options. Plans come in order of compactness — fewer rounds first (every round of the plan, both brackets counted), then fewer byes, then fewer tables, then larger slots — which is not the schedule length the `rounds` chips count; truncated reports that the cap (or the exploration budget) cut a pathological explosion (the returned head still follows the order).
          */
         get: operations["ListTournamentBracketPlans"];
         put?: never;
@@ -1939,7 +1939,7 @@ export interface components {
             status: string;
             data: components["schemas"]["Tournament"][];
         };
-        /** @description One seat's provenance: draw (round-1 winners seat, filled from the seeded draw), bye (the round-1 remainder, seated in winners round 2 or the grand final), or source (place source_place of the flat plan slot index source_slot). */
+        /** @description One seat's provenance: draw (round-1 winners seat, filled from the seeded draw), bye (a first-round remainder player, seated in winners round 2 — or in the grand final when the winners bracket has no second round: a bye costs exactly one round, nobody waits two), or source (place source_place of the flat plan slot index source_slot). */
         PlanSeat: {
             /** @enum {string} */
             kind: "draw" | "bye" | "source";
