@@ -34,7 +34,10 @@ func TestRealisticScaleEnumerates(t *testing.T) {
 
 // TestPathologicalWidePoolTerminates checks the budget/cap guard rails on an
 // adversarial input (28 participants, five table sizes): the response stays
-// capped and the call stays fast.
+// capped and the call terminates. The time bound is loose on purpose — it
+// catches a runaway, not a drift: both passes and the by-rounds fill spend
+// their budgets on this input by design, about 3.5 s for the two families
+// on a fast core.
 func TestPathologicalWidePoolTerminates(t *testing.T) {
 	pool := []GameCapacity{{2, 2}, {3, 3}, {4, 4}, {5, 5}, {6, 6}}
 	start := time.Now()
@@ -48,7 +51,7 @@ func TestPathologicalWidePoolTerminates(t *testing.T) {
 			t.Fatalf("%s: expected a full capped page, got %d", elim, len(res.Plans))
 		}
 	}
-	if d := time.Since(start); d > 5*time.Second {
+	if d := time.Since(start); d > 10*time.Second {
 		t.Fatalf("pathological enumeration too slow: %v", d)
 	}
 }

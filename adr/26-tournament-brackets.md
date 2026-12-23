@@ -11,25 +11,28 @@ bracket's columns do — not the sum of both brackets' rounds. The classic
 16-player double elimination is 11 rounds in 8 stages. (The original count
 summed winners + losers + final: a number no bracket vocabulary uses, and
 not even monotone in duration — a 9-round plan could outlast an 11-round
-one.) The legacy plan list's order still counts every round: it is a
-compactness order, not a length. (Since ADR-44 that is the order of the
-legacy list only; the default list orders by fairness and then by matches.)
+one.) The plan list's order as decided here still counted every round: a
+compactness order, not a length. (Since ADR-44 no list keeps it: both order
+by fairness, then spread and matches.)
 
 Amended (fair byes): **a bye costs exactly one round.** The first round's
 remainder plays the very next winners round — nobody skips two rounds and
 starts in the third — and to keep a fair bracket in reach, the first round
 may open fewer tables than fit (the classic bracket's padding; see Bracket
-shape enumeration). The legacy list orders by fewer byes before fewer
-tables.
+shape enumeration). The list ordered by fewer byes before fewer tables until
+ADR-44 made byes a tie-break in a fairness-first order.
 
-Revised by ADR-44 (**shipped**): the plan list is fairness-ranked with one
-plan per shape, and the enumerator a two-pass directed search. ADR-44
-supersedes the end of Bracket shape enumeration (plans) — the plan list and
-the start check — the `bracket-plans` line of API surface and the shape
-picker of UI plan. This document still describes what that change kept:
-the plan document, the rounds, byes and advances, the slot play and the
-lifecycle, and the **legacy list** (`grouped=false`: every plan, the chip
-filters, the cap). Three statements below are no longer true of the running
+Revised by ADR-44 (**shipped**, then amended): the plan list is
+fairness-ranked — as decided, one plan per shape; since the amendment every
+plan, the fairest first, which is what the picker lists — and the enumerator
+a two-pass directed search. ADR-44 supersedes the end of Bracket shape
+enumeration (plans) — the plan list and the start check — the
+`bracket-plans` line of API surface and the shape picker of UI plan. This
+document still describes what that change kept: the plan document, the
+rounds, byes and advances, the slot play and the lifecycle, and the
+**complete list** (`grouped=false`: every plan, the display filters, the
+cap — the legacy list of the paragraphs below, now the picker's own list).
+Three statements below are no longer true of the running
 code and are marked where they stand: the grand final is now offered as soon
 as the losers bracket is resolved and the merged field fits one table,
 whether or not the winners bracket could seat another round; the default
@@ -268,9 +271,12 @@ privilege — one loss eliminates everyone. Because LB rounds may pause and
 wait for the next WB drop, both "run LB now" and "run WB next" branches are
 explored.
 
-*(Since ADR-44 the paragraph below describes the legacy list,
-`grouped=false`. The default list is one plan per shape, fairness-ranked,
-with no display filters; ADR-44 §API.)*
+*(Since ADR-44 the paragraph below describes the complete list,
+`grouped=false` — the picker's list, called the legacy list here. Its order
+is no longer the compactness one but fairness first, across the families; it
+gained `dominant_sizes`; and the default list, `grouped=true`, is one plan
+per shape, fairness-ranked, with no display filters — read by no client.
+ADR-44 §API.)*
 
 The plan list is a pure function of `(participant count, game pool, families
 + chip filters)` — nothing is stored per plan. **Both families are offered
@@ -278,7 +284,8 @@ side by side** in one list; the elimination type is not a creation field but
 a property of the chosen plan (the family chips just narrow the list). The
 endpoint takes the chip selection as query parameters — the families to
 explore plus the display filters (schedule stage counts, byes, first-round
-shapes, per-round promote counts, rematch-free seating) —
+shapes, per-round promote counts, rematch-free seating; dominant table sizes
+since ADR-44's amendment) —
 and the cap applies **after** them, so the response is always the first `cap`
 plans of the current condition; a family chip can never hide behind the
 other family's plans. The response also carries **facets** — the option
@@ -295,13 +302,14 @@ response). The organizer can tweak the pool and refetch. *(Two details
 changed with ADR-44: the order within exact ties is decided by the plan's
 byte signature rather than its canonical JSON — the same equality — and the
 response's facets gained `fair_eliminations`, `table_sizes` and
-`match_counts`, which describe the listed plans.)*
+`match_counts`; since the amendment they describe the whole enumeration, not
+the plans the cap kept.)*
 
 **Start.** `POST /tournaments/{id}/start` takes the chosen plan, validates
 it against a fresh enumeration of the plan's own family (the submitted plan
 must be one the server would have offered — no hand-forged structures;
 since ADR-44 the check runs the same two passes as the lists and then the
-legacy search, so a plan only the legacy list offers still starts),
+round-deepened search, so a plan only the complete list offers still starts),
 stores it verbatim in `plan`, stamps the plan's family onto
 `tournaments.elimination` (NULL until then), generates all rounds, slots and
 seats in one transaction, assigns a pool-fitting game to every slot, and
@@ -536,9 +544,10 @@ are gone (ADR-27). `AdjustTournamentSlot` takes only `game_id`.
     PUT    /tournaments/{id}                                  editor — pool, deadline, name while registration
     GET    /tournaments/{id}/bracket-plans                    editor — valid shapes for current n & pool;
                                                               query: elimination, rounds, byes, first_shapes,
-                                                                     advances, rematches (chips);
-                                                              grouped=false — the legacy list of every plan (ADR-44);
-                                                              the default is one plan per shape, fairness-ranked
+                                                                     advances, rematches, dominant_sizes (chips);
+                                                              grouped=false — the complete list of every plan, the fairest
+                                                              first (ADR-44; the picker's list); the default is one
+                                                              plan per shape, fairness-ranked
     POST   /tournaments/{id}/start                            editor — body: chosen plan; closes registration
     POST   /tournaments/{id}/cancel                           editor (also automatic on deadline)
     GET    /tournaments/{id}/bracket                          public — full bracket DTO
@@ -613,11 +622,13 @@ Feeds from the tournaments context (already preloaded for the match form).
   (Сетка / Раунды / Продвижение / Баи / Первый раунд / Повторы) travel as
   query parameters and the facets response drives the chip options. Pool
   edits refetch the plan list — the UI makes that dependency visible.
-  *(Revised by ADR-44: the default picker is three rows — Сетка / Столы /
-  Матчи — over one plan per shape, each option with its match count, round
-  count and a fairness badge, filtered client-side; the six rows above are
-  the legacy list behind «Ещё фильтры» and still travel as query
-  parameters.)*
+  *(Revised by ADR-44 and its amendment: the picker is two rows — Сетка /
+  Преобладающий размер стола — over the complete list, every plan the
+  fairest first; each option carries its match count, round count and a
+  fairness badge, and the chosen plan's fairness stands in a
+  «Справедливость» row under its preview. Both rows travel as query
+  parameters and the facets response still drives the chip options; the six
+  rows above are gone from the UI, their parameters kept in the API.)*
 - `running`: slot adjustments (game dropdown where the server allows), the
   **ruling dialog** (ordered promotion pick from current standings),
   attach/detach match dialogs, «Отменить турнир» with confirmation.

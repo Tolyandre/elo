@@ -1646,14 +1646,14 @@ type BracketPlanShape struct {
 // BracketPlansResponse defines model for BracketPlansResponse.
 type BracketPlansResponse struct {
 	Data struct {
-		// Cap The legacy list's cap; the default list ignores it.
+		// Cap The complete list's cap; the default list ignores it.
 		Cap int `json:"cap"`
 
-		// Facets The option space of the explored elimination families — the shape picker's chip options. `fair_eliminations`, `table_sizes` and `match_counts` describe the listed entries in both lists; the rest describe every plan of the explored families, ignoring the display filters and the cap, so chips never lose options.
+		// Facets The option space of the explored elimination families — the shape picker's chip options. In the complete list every field describes each enumerated plan of those families, ignoring the display filters and the cap, so chips never lose options. In the default list the last three describe the listed shapes instead.
 		Facets TournamentsBracketPlanFacets `json:"facets"`
 		Plans  []BracketPlanEntry           `json:"plans"`
 
-		// Truncated A search budget cut a family's search (or, in the legacy list, the cap cut the list): shapes with more matches than the longest entry may be missing.
+		// Truncated A search budget cut a family's search, or — in the complete list — the cap cut the list: longer plans may then be missing.
 		Truncated bool `json:"truncated"`
 	} `json:"data"`
 	Status string `json:"status"`
@@ -3142,7 +3142,7 @@ type TenantsTenantArenaMembershipMode string
 // TenantsTenantTournamentsOpenness Whether tournament registration is restricted to members.
 type TenantsTenantTournamentsOpenness string
 
-// TournamentsBracketPlanFacets The option space of the explored elimination families — the shape picker's chip options. `fair_eliminations`, `table_sizes` and `match_counts` describe the listed entries in both lists; the rest describe every plan of the explored families, ignoring the display filters and the cap, so chips never lose options.
+// TournamentsBracketPlanFacets The option space of the explored elimination families — the shape picker's chip options. In the complete list every field describes each enumerated plan of those families, ignoring the display filters and the cap, so chips never lose options. In the default list the last three describe the listed shapes instead.
 type TournamentsBracketPlanFacets struct {
 	// Advances Distinct per-round advance values across those plans (a plan may mix values between rounds), sorted ascending.
 	Advances []int `json:"advances"`
@@ -3154,7 +3154,7 @@ type TournamentsBracketPlanFacets struct {
 	// Eliminations Families that yielded plans, sorted.
 	Eliminations []TournamentsBracketPlanFacetsEliminations `json:"eliminations"`
 
-	// FairEliminations Families with an exactly fair shape among the entries, sorted. Empty when no fair shape exists.
+	// FairEliminations Families with an exactly fair plan, sorted. Empty when no fair plan exists.
 	FairEliminations []TournamentsBracketPlanFacetsFairEliminations `json:"fair_eliminations"`
 
 	// FirstShapes First-round table shapes (e.g. "4+4"), sorted.
@@ -3164,13 +3164,13 @@ type TournamentsBracketPlanFacets struct {
 	// HasRematches Some plan seats players from the same previous-round slot together in a next-round slot.
 	HasRematches bool `json:"has_rematches"`
 
-	// MatchCounts Match counts of the entries, sorted ascending.
+	// MatchCounts Match counts, sorted ascending.
 	MatchCounts []int `json:"match_counts"`
 
 	// RoundCounts Schedule stage counts across those plans (the rounds that can run at the same time count once), sorted ascending.
 	RoundCounts []int `json:"round_counts"`
 
-	// TableSizes Dominant table sizes of the entries, sorted ascending.
+	// TableSizes Dominant table sizes, sorted ascending.
 	TableSizes []int `json:"table_sizes"`
 }
 
@@ -3705,26 +3705,29 @@ type CreateTenantMatchJSONBody struct {
 
 // ListTournamentBracketPlansParams defines parameters for ListTournamentBracketPlans.
 type ListTournamentBracketPlansParams struct {
-	// Grouped The default list — one plan per shape, fairness-ranked; `false` returns the legacy list of every plan with the display filters and the cap below.
+	// Grouped The default list — one plan per shape; `false` returns the complete list of every plan, with the display filters and the cap below.
 	Grouped *bool `form:"grouped,omitempty" json:"grouped,omitempty"`
 
 	// Elimination Families to explore; repeated for several; absent = both
 	Elimination *[]ListTournamentBracketPlansParamsElimination `form:"elimination,omitempty" json:"elimination,omitempty"`
 
-	// Rounds Legacy list only (`grouped=false`). Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages.
+	// Rounds Complete list only (`grouped=false`). Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages.
 	Rounds *[]int `form:"rounds,omitempty" json:"rounds,omitempty"`
 
-	// Byes Legacy list only. Keep only plans with/without bye seats; absent = any
+	// Byes Complete list only. Keep only plans with/without bye seats; absent = any
 	Byes *ListTournamentBracketPlansParamsByes `form:"byes,omitempty" json:"byes,omitempty"`
 
-	// FirstShapes Legacy list only. First-round table shapes to keep (e.g. "4+4"); repeated; absent = all
+	// FirstShapes Complete list only. First-round table shapes to keep (e.g. "4+4"); repeated; absent = all
 	FirstShapes *[]string `form:"first_shapes,omitempty" json:"first_shapes,omitempty"`
 
-	// Advances Legacy list only. Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all
+	// Advances Complete list only. Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all
 	Advances *[]int `form:"advances,omitempty" json:"advances,omitempty"`
 
-	// Rematches Legacy list only. Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any
+	// Rematches Complete list only. Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any
 	Rematches *ListTournamentBracketPlansParamsRematches `form:"rematches,omitempty" json:"rematches,omitempty"`
+
+	// DominantSizes Complete list only (`grouped=false`). Dominant table sizes to keep — the most frequent seat count of a plan, the size a plan is listed under; repeated for several; absent = all
+	DominantSizes *[]int `form:"dominant_sizes,omitempty" json:"dominant_sizes,omitempty"`
 }
 
 // ListTournamentBracketPlansParamsElimination defines parameters for ListTournamentBracketPlans.
@@ -7474,6 +7477,14 @@ func (siw *ServerInterfaceWrapper) ListTournamentBracketPlans(c *gin.Context) {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "rematches", c.Request.URL.Query(), &params.Rematches, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter rematches: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "dominant_sizes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "dominant_sizes", c.Request.URL.Query(), &params.DominantSizes, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter dominant_sizes: %w", err), http.StatusBadRequest)
 		return
 	}
 

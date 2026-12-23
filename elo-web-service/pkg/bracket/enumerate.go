@@ -14,21 +14,23 @@ type GameCapacity struct {
 }
 
 // Result is the plan list for one (participant count, pool, filter) triple —
-// a pure function, nothing is stored per plan (ADR-26, ADR-44).
+// a pure function, nothing is stored per plan (ADR-26, ADR-44). Both lists
+// take the same order: exactly fair first, then by spread and matches.
 //
 // In the grouped list — the default — Plans holds one entry per shape, best
 // first, and Truncated reports that a search budget cut a pass: shapes with
-// more matches than the longest entry may then be missing. In the legacy list
-// Plans is every plan in the same order, cut to Cap, and Truncated reports
-// that cut too.
+// more matches than the longest entry may then be missing. In the complete
+// list Plans is every plan the passes find in the same order, cut to Cap,
+// and Truncated reports that cut too.
 type Result struct {
 	Plans     []Entry `json:"plans"`
 	Truncated bool    `json:"truncated"`
 	Cap       int     `json:"cap"`
 	// Facets is the option space of the explored families — the shape
-	// picker's chip options. In the grouped list they describe the family's
-	// candidates and the entries; in the legacy list every enumerated plan
-	// regardless of the display filters.
+	// picker's chip options. In the complete list they describe every
+	// enumerated plan regardless of the display filters and the cap; in the
+	// grouped list the first eight describe the family's candidates and the
+	// last three the listed shapes.
 	Facets Facets `json:"facets"`
 }
 
@@ -71,7 +73,7 @@ const (
 // PlanFilter narrows the enumeration to the organizer's current chip
 // selection (ADR-26 bracket-plans). Eliminations selects the families to
 // explore (empty = both) in both modes; Grouped selects the default list —
-// fairness-ranked, one plan per shape (ADR-44) — against the legacy list,
+// fairness-ranked, one plan per shape (ADR-44) — against the complete list,
 // where the rest are display filters applied to the plans and the cap
 // applies to the filtered list, so a family chip can never hide behind the
 // other family's plans.
@@ -85,12 +87,18 @@ type PlanFilter struct {
 	FirstShapes []string // canonical "4+4" strings, see FirstShapeOf
 	Advances    []int    // every round but the champion's must advance a listed count
 	Rematches   string
+	// DominantSizes keeps plans whose most frequent seat count (DominantSize)
+	// is listed.
+	DominantSizes []int
 }
 
 // matches reports whether a plan satisfies the display filters (the family
 // selection is handled by the exploration itself).
 func (f PlanFilter) matches(p Plan) bool {
 	if len(f.RoundCounts) > 0 && !slices.Contains(f.RoundCounts, StageCount(p)) {
+		return false
+	}
+	if len(f.DominantSizes) > 0 && !slices.Contains(f.DominantSizes, DominantSize(p)) {
 		return false
 	}
 	byes := planHasByes(p)
@@ -135,9 +143,11 @@ func (f PlanFilter) matches(p Plan) bool {
 // Facets describes the plans the requested families produce: which families
 // yielded plans, their schedule stage counts, whether byes occur (all/none),
 // the first-round table shapes, the per-round advance values, and whether
-// slots repeat previous-round tablemates (all/none). In the grouped list the
-// three last fields say which families have an exactly fair shape, and the
-// dominant table sizes and match counts to pick from.
+// slots repeat previous-round tablemates (all/none) — plus which families
+// have an exactly fair plan, and the dominant table sizes and match counts
+// to pick from. In the complete list every field describes each enumerated
+// plan of the explored families, whatever the display filters kept; in the
+// grouped list the last three describe the listed shapes instead.
 type Facets struct {
 	Eliminations []string `json:"eliminations"`
 	// RoundCounts are schedule stage counts (StageCount): the rounds that run
@@ -216,6 +226,9 @@ type facetAccum struct {
 	rounds        map[int]bool
 	shapes        map[string]bool
 	advances      map[int]bool
+	sizes         map[int]bool
+	counts        map[int]bool
+	fair          map[string]bool
 	withByes      int
 	withRematches int
 	total         int
@@ -227,6 +240,9 @@ func newFacetAccum() *facetAccum {
 		rounds:   map[int]bool{},
 		shapes:   map[string]bool{},
 		advances: map[int]bool{},
+		sizes:    map[int]bool{},
+		counts:   map[int]bool{},
+		fair:     map[string]bool{},
 	}
 }
 
@@ -234,8 +250,15 @@ func (a *facetAccum) record(p Plan) {
 	a.fams[p.Elimination] = true
 	a.rounds[StageCount(p)] = true
 	a.shapes[FirstShapeOf(p)] = true
+	a.sizes[DominantSize(p)] = true
+	tables := 0
 	for _, r := range p.Rounds {
 		a.advances[r.Advance] = true
+		tables += len(r.Slots)
+	}
+	a.counts[tables] = true
+	if p.Fairness().Equal {
+		a.fair[p.Elimination] = true
 	}
 	if planHasByes(p) {
 		a.withByes++
@@ -278,6 +301,18 @@ func (a *facetAccum) result() Facets {
 		out.Advances = append(out.Advances, p)
 	}
 	sort.Ints(out.Advances)
+	for family := range a.fair {
+		out.FairEliminations = append(out.FairEliminations, family)
+	}
+	slices.Sort(out.FairEliminations)
+	for size := range a.sizes {
+		out.TableSizes = append(out.TableSizes, size)
+	}
+	slices.Sort(out.TableSizes)
+	for count := range a.counts {
+		out.MatchCounts = append(out.MatchCounts, count)
+	}
+	slices.Sort(out.MatchCounts)
 	out.HasByes = a.withByes > 0
 	out.AllByes = a.total > 0 && a.withByes == a.total
 	out.HasRematches = a.withRematches > 0
@@ -286,44 +321,50 @@ func (a *facetAccum) result() Facets {
 }
 
 const (
-	// DefaultPlanCap bounds the legacy list for pathological explosions
-	// (wide pools, large n); the cap is part of the response.
+	// DefaultPlanCap bounds the complete list for the organizer's sake: the
+	// fairest plans come first, and a drop-down of thousands helps nobody.
+	// The cap is part of the response.
 	DefaultPlanCap = 200
-	// dfsBudget bounds the state exploration of one search — a pass of the
-	// grouped list or the legacy list's tiers. Hitting it marks the result
-	// truncated instead of running unbounded on adversarial inputs.
+	// dfsBudget bounds the state exploration of one search — pass 2 of a
+	// list or the round-deepened search OffersPlan falls back to. Hitting it
+	// marks the result truncated instead of running unbounded on adversarial
+	// inputs.
 	dfsBudget = 1000000
 	// passOneNodeBudget is pass 1's node budget: the uniform-winners search
 	// is the one that has to reach the long fair shapes.
 	passOneNodeBudget = 2000000
-	// planBudget bounds the plans one pass of the grouped list yields.
+	// planBudget bounds the plans one pass yields — and, unfolded, the plans
+	// a complete list holds in memory.
 	planBudget = 20000
 	// maxParticipants is a sanity bound on the enumeration input.
 	maxParticipants = 512
 )
 
-// Enumerate returns the legacy plan list for one elimination family (ADR-26
-// order of exploration, ADR-44 ranking): every plan, in list order.
+// Enumerate returns the complete plan list for one elimination family: every
+// plan the directed search finds, in list order.
 func Enumerate(participants int, pool []GameCapacity, elimination string, cap int) Result {
 	return EnumerateFiltered(participants, pool, PlanFilter{Eliminations: []string{elimination}}, cap)
 }
 
 // EnumerateFiltered lists the valid bracket plans for a participant count
-// and pool (ADR-26, ADR-44) — a pure function of them and the filter.
+// and pool (ADR-26, ADR-44) — a pure function of them and the filter. Both
+// lists come from the same two directed passes and take the same order:
+// exactly fair first, then by spread and matches.
 //
 // With filter.Grouped — the default list — each requested family runs through
-// two directed passes: pass 1 explores only plans whose winners rounds seat
+// the passes folded: pass 1 explores only plans whose winners rounds seat
 // tables of one size and leave nobody out — exactly fair plans all look so,
 // with one 3–4-player exception the pass admits too (see leastAdvance) — and
 // pass 2, the unrestricted search, runs only when pass 1 is empty — the
 // count is awkward and the best available is offered. Both deepen by number
 // of matches and stop at a budget; the display filters and the cap do not
-// apply. The result holds the best plan of every shape, fairness first.
+// apply. The result holds the best plan of every shape.
 //
-// Without it — the legacy list — the unrestricted search runs with today's
-// round deepening: the display filters apply before the cap, so the response
-// is the first `cap` plans of the current condition, and Facets cover every
-// plan of those families regardless of the display filters.
+// Without it — the complete list — the passes run unfolded and the result
+// holds every plan they find, the display filters applied before the cap:
+// the first `cap` plans of the current condition, the fairest ones. Facets
+// cover every enumerated plan of those families regardless of the display
+// filters and the cap.
 func EnumerateFiltered(participants int, pool []GameCapacity, filter PlanFilter, cap int) Result {
 	if cap <= 0 {
 		cap = DefaultPlanCap
@@ -347,7 +388,7 @@ func EnumerateFiltered(participants int, pool []GameCapacity, filter PlanFilter,
 	if filter.Grouped {
 		return enumerateGrouped(start, sizes, families, res)
 	}
-	return enumerateLegacy(start, sizes, filter, families, res)
+	return enumerateComplete(start, sizes, filter, families, res)
 }
 
 // enumerateGrouped is the default list: one entry per shape, fairness first.
@@ -366,39 +407,34 @@ func enumerateGrouped(start []seatRef, sizes []int, families []string, res Resul
 	return res
 }
 
-// enumerateLegacy is the completeness list: every plan, the display filters
-// before the cap.
-func enumerateLegacy(start []seatRef, sizes []int, filter PlanFilter, families []string, res Result) Result {
-	e := newEnumerator(sizes, filter, newFacetAccum())
-	e.nodeBudget = dfsBudget
-	for bound := 1; bound <= maxRoundBound(len(start)); bound++ {
-		e.bound = bound
-		e.depthPruned = false
-		for _, family := range families {
-			e.search(start, family)
-		}
-		if e.truncated || len(e.plans) > res.Cap {
-			break // budget exhausted, or the tier filled the cap
-		}
-		if !e.depthPruned {
-			break // the tier explored the whole tree — enumeration complete
-		}
+// enumerateComplete is the picker's list: every plan the two passes find,
+// the display filters before the cap. Its facets cover every enumerated plan
+// — the chips keep their options whatever filter is active, and a chip's
+// plans are never cut out of the list by the cap, since the filter runs
+// before it.
+func enumerateComplete(start []seatRef, sizes []int, filter PlanFilter, families []string, res Result) Result {
+	facets := newFacetAccum()
+	var collected []Entry
+	for _, family := range families {
+		e := newEnumerator(sizes, filter, facets)
+		e.complete(start, family, res.Cap)
+		res.Truncated = res.Truncated || e.truncated
+		collected = append(collected, score(e.plans)...)
 	}
-	entries := sortByListOrder(score(e.plans))
-	res.Truncated = e.truncated || len(entries) > res.Cap
+	entries := sortByListOrder(collected)
+	res.Truncated = res.Truncated || len(entries) > res.Cap
 	if len(entries) > res.Cap {
 		entries = entries[:res.Cap]
 	}
 	res.Plans = entries
-	res.Facets = e.facets.result()
-	res.Facets.describe(entries)
+	res.Facets = facets.result()
 	return res
 }
 
-// maxRoundBound is the legacy deepening's horizon: each round strictly
-// shrinks at least one track, so a path never needs more than 2·n rounds (WB
-// rounds move players to the LB without eliminating; every LB/final round
-// eliminates someone).
+// maxRoundBound is the round deepening's horizon: each round strictly shrinks
+// at least one track, so a path never needs more than 2·n rounds (WB rounds
+// move players to the LB without eliminating; every LB/final round eliminates
+// someone).
 func maxRoundBound(participants int) int {
 	return min(2*participants+2, maxRounds)
 }
@@ -421,6 +457,65 @@ func (e *enumerator) candidates(start []seatRef, family string) {
 		e.uniform, e.nodeBudget, e.nodes, e.truncated = false, dfsBudget, 0, false
 		e.deepenByTables(start, family)
 	}
+}
+
+// complete runs the same two passes for one family unfolded, keeping every
+// plan that passes the display filters. Pass 2 runs only when pass 1 left
+// the cap short of exactly fair plans: every exactly fair plan is among
+// pass 1's (ADR-44), so once they fill the cap nothing pass 2 finds can
+// reach the head of a list ordered by fairness — and pass 1 is the cheap
+// search at a clean count. A family the passes leave truncated and still
+// short of the cap is filled by rounds (fillByRounds). A truncated flag from
+// pass 1 survives pass 2.
+func (e *enumerator) complete(start []seatRef, family string, cap int) {
+	e.uniform, e.nodeBudget, e.planBudget = true, passOneNodeBudget, planBudget
+	e.deepenByTables(start, family)
+	if e.fairPlans() >= cap {
+		return
+	}
+	cut := e.truncated
+	e.uniform, e.nodeBudget, e.nodes, e.truncated = false, dfsBudget, 0, false
+	e.deepenByTables(start, family)
+	e.truncated = e.truncated || cut
+	if !e.truncated || len(e.plans) >= cap {
+		return
+	}
+	e.fillByRounds(start, family, cap)
+}
+
+// fillByRounds is the complete list's last resort, for a family the passes
+// left truncated and short of the cap: a wide pool with many players, where
+// deepening by matches spends its nodes before a bracket completes, while
+// counting rounds — seven tables at once are one — still reaches plans
+// (the search of ADR-26). An exhaustive run supersedes the passes'
+// truncation; the node budget bounds it, and so does a hard stop at ten
+// times the cap (a thousand at least, the plan budget at most): the fill
+// only feeds the list's head, and its first plans are its cheapest — at
+// 28 players on five seat sizes, double elimination lists 200 plans in
+// 0.3 s and 20,000 in 0.9.
+func (e *enumerator) fillByRounds(start []seatRef, family string, cap int) {
+	stop := min(max(10*cap, 1000), planBudget)
+	e.byTables, e.nodeBudget, e.planStop, e.nodes, e.truncated = false, dfsBudget, stop, 0, false
+	for bound := 1; bound <= maxRoundBound(len(start)); bound++ {
+		e.bound = bound
+		e.depthPruned = false
+		e.search(start, family)
+		if e.truncated || !e.depthPruned {
+			return // a budget, or the whole tree explored
+		}
+	}
+	e.truncated = true // out of bounds with states still pruned: not proven complete
+}
+
+// fairPlans counts the exactly fair plans the display filters let through.
+func (e *enumerator) fairPlans() int {
+	n := 0
+	for _, p := range e.plans {
+		if p.Fairness().Equal {
+			n++
+		}
+	}
+	return n
 }
 
 // representatives are the family's shapes — best, without the dominated
@@ -464,13 +559,15 @@ func (e *enumerator) deepenByTables(start []seatRef, family string) {
 // OffersPlan reports whether the enumerator would offer the plan for this
 // participant count and pool — the start action's anti-forgery check. It
 // cannot just scan a list: the grouped list keeps one plan per shape and the
-// legacy list's cap applies after the display filters, so an offered plan
+// complete list's cap applies after the display filters, so an offered plan
 // can be missing from any capped response. Instead the search walks the same
 // deterministic exploration the producing enumeration walks and stops at the
 // first match, under the same budgets — every plan a list could return is
 // verifiable here. Pass 1 runs first (cheap, and where a plan of the default
-// list is found); pass 2 only when the count is awkward; the unrestricted
-// legacy search last, so a plan only the legacy list offers still starts.
+// list is found), pass 2 when pass 1 did not find the plan — the complete
+// list lists pass 2's plans whenever pass 1 falls short of the cap — and the
+// round-deepened search of ADR-26 last, so a plan started under it stays
+// offerable.
 func OffersPlan(participants int, pool []GameCapacity, elimination string, plan Plan) bool {
 	if participants < 2 || participants > maxParticipants {
 		return false
@@ -489,7 +586,7 @@ func OffersPlan(participants int, pool []GameCapacity, elimination string, plan 
 	target := planSignature(plan)
 
 	// Pass 1. A plan whose winners rounds are not uniform cannot be among its
-	// candidates; the pass then only probes whether the count is clean.
+	// candidates; the pass then only probes.
 	e := newEnumerator(sizes, PlanFilter{}, nil)
 	e.uniform, e.nodeBudget, e.planBudget = true, passOneNodeBudget, planBudget
 	e.target, e.probe = target, !hasPassOneWinnersRounds(plan)
@@ -497,21 +594,21 @@ func OffersPlan(participants int, pool []GameCapacity, elimination string, plan 
 	if e.found && !e.probe {
 		return true
 	}
-	if e.emitted == 0 {
-		// Awkward count: the default list offers pass 2's plans.
-		e = newEnumerator(sizes, PlanFilter{}, nil)
-		e.nodeBudget, e.planBudget = dfsBudget, planBudget
-		e.target = target
-		e.deepenByTables(start, elimination)
-		if e.found {
-			return true
-		}
+	// Pass 2, whatever pass 1 yielded: the complete list lists its plans
+	// whenever pass 1 has fewer exactly fair plans than the cap.
+	e = newEnumerator(sizes, PlanFilter{}, nil)
+	e.nodeBudget, e.planBudget = dfsBudget, planBudget
+	e.target = target
+	e.deepenByTables(start, elimination)
+	if e.found {
+		return true
 	}
 	return offersLegacy(start, sizes, elimination, target)
 }
 
-// offersLegacy is OffersPlan's last resort: the legacy list's round-deepened
-// search under its node budget.
+// offersLegacy is OffersPlan's last resort: the round-deepened search of
+// ADR-26 under its node budget — the enumerator the app listed plans with
+// before ADR-44, so a plan chosen from those lists still starts.
 func offersLegacy(start []seatRef, sizes []int, family, target string) bool {
 	e := newEnumerator(sizes, PlanFilter{}, nil)
 	e.nodeBudget = dfsBudget

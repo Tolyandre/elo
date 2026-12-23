@@ -198,15 +198,11 @@ func fairnessPools() map[string][]GameCapacity {
 	}
 }
 
-// allPlans lists every plan of a (participants, pool, family) — the legacy
-// enumeration with the cap lifted.
+// allPlans lists every plan of a (participants, pool, family) — the whole
+// space, fair or not.
 func allPlans(t *testing.T, n int, pool []GameCapacity, elimination string) []Plan {
 	t.Helper()
-	res := Enumerate(n, pool, elimination, 50_000_000)
-	if res.Truncated {
-		t.Fatalf("%d/%v %s: the reference enumeration hit its budget", n, pool, elimination)
-	}
-	return plansOf(res)
+	return unrestrictedAll(t, n, pool, elimination)
 }
 
 func TestFairnessMatchesSimulation(t *testing.T) {

@@ -61,6 +61,19 @@ func planTables(plan bracketPlanDoc) int {
 	return tables
 }
 
+// planForm renders a plan compactly for failure messages: «4+2 → 1 · 2 → 1».
+func planForm(plan bracketPlanDoc) string {
+	rounds := []string{}
+	for _, r := range plan.Rounds {
+		sizes := []string{}
+		for _, s := range r.Slots {
+			sizes = append(sizes, fmt.Sprint(s.SeatCount))
+		}
+		rounds = append(rounds, fmt.Sprintf("%s → %d", strings.Join(sizes, "+"), r.Advance))
+	}
+	return strings.Join(rounds, " · ")
+}
+
 type bracketPlanShapeDoc struct {
 	DominantSize int `json:"dominant_size"`
 	Tables       int `json:"tables"`
@@ -154,16 +167,19 @@ func planDocKey(plan bracketPlanDoc) string {
 }
 
 // checkPlanEntries verifies what both list modes guarantee (ADR-44): every
-// entry carries the shape and the fairness of its own plan, the families are
-// listed single first and each one by rising spread, and the new facets
-// describe the listed entries. onePerShape is the grouped list's rule.
-func checkPlanEntries(t *testing.T, res bracketPlansJSON, onePerShape bool) {
+// entry carries the shape and the fairness of its own plan, the list is
+// ordered by fairness across the families — exactly fair first, then by
+// spread and matches — and the facets cover what is listed. grouped is the
+// default list's rule: one entry per shape, and its three new facets
+// describe exactly the listed entries; the complete list's facets describe
+// every enumerated plan, so they may offer more than is listed.
+func checkPlanEntries(t *testing.T, res bracketPlansJSON, grouped bool) {
 	t.Helper()
 	shapes := map[[3]int]bool{}
 	sizes, counts := map[int]bool{}, map[int]bool{}
 	fair := map[string]bool{}
-	family, spread := "", 0.0
-	for _, e := range res.Data.Plans {
+	prevUnfair, prevHundredths, prevTables, prevSpread := 0, 0, 0, 0.0
+	for i, e := range res.Data.Plans {
 		switch e.Plan.Elimination {
 		case "single", "double":
 		default:
@@ -182,19 +198,23 @@ func checkPlanEntries(t *testing.T, res bracketPlansJSON, onePerShape bool) {
 			(e.Fairness.Equal && e.Fairness.Spread != 1) {
 			t.Fatalf("entry fairness is inconsistent: %+v", e.Fairness)
 		}
-		if e.Plan.Elimination != family && family != "" && e.Plan.Elimination == "single" {
-			t.Fatalf("single-elimination entries must precede the double ones")
+		// The spread crosses the wire as float32: allow its second decimal
+		// to sit on a rounding boundary.
+		unfair, hundredths := 0, int(math.Round(e.Fairness.Spread*100+1e-4))
+		if !e.Fairness.Equal {
+			unfair = 1
 		}
-		if e.Plan.Elimination != family {
-			family, spread = e.Plan.Elimination, 0
+		switch {
+		case i > 0 && unfair < prevUnfair:
+			t.Fatalf("exactly fair entries must come first: %+v", e.Fairness)
+		case i > 0 && unfair == prevUnfair && hundredths < prevHundredths-1:
+			t.Fatalf("entries must be listed by rising spread: ×%v after ×%v", e.Fairness.Spread, prevSpread)
+		case i > 0 && unfair == prevUnfair && hundredths == prevHundredths && e.Shape.Tables < prevTables:
+			t.Fatalf("equally fair entries must be listed by rising matches: %d after %d", e.Shape.Tables, prevTables)
 		}
-		if rounded := math.Round(e.Fairness.Spread*100) / 100; rounded+1e-9 < spread {
-			t.Fatalf("%s entries must be listed by rising spread: ×%v after ×%v", family, rounded, spread)
-		} else {
-			spread = rounded
-		}
+		prevUnfair, prevHundredths, prevTables, prevSpread = unfair, hundredths, e.Shape.Tables, e.Fairness.Spread
 		shape := [3]int{familyRank(e.Plan.Elimination), e.Shape.DominantSize, e.Shape.Tables}
-		if onePerShape && shapes[shape] {
+		if grouped && shapes[shape] {
 			t.Fatalf("shape %v is listed twice", shape)
 		}
 		shapes[shape] = true
@@ -209,12 +229,21 @@ func checkPlanEntries(t *testing.T, res bracketPlansJSON, onePerShape bool) {
 			wantFair = append(wantFair, f)
 		}
 	}
-	if !slices.Equal(res.Data.Facets.FairEliminations, wantFair) {
-		t.Fatalf("facets fair_eliminations %v, want %v", res.Data.Facets.FairEliminations, wantFair)
+	wantSizes, wantCounts := sortedKeys(sizes), sortedKeys(counts)
+	if grouped {
+		if !slices.Equal(res.Data.Facets.FairEliminations, wantFair) {
+			t.Fatalf("facets fair_eliminations %v, want %v", res.Data.Facets.FairEliminations, wantFair)
+		}
+		if !slices.Equal(res.Data.Facets.TableSizes, wantSizes) || !slices.Equal(res.Data.Facets.MatchCounts, wantCounts) {
+			t.Fatalf("facets must describe the listed entries: sizes %v %v, matches %v %v",
+				res.Data.Facets.TableSizes, wantSizes, res.Data.Facets.MatchCounts, wantCounts)
+		}
+		return
 	}
-	if !slices.Equal(res.Data.Facets.TableSizes, sortedKeys(sizes)) || !slices.Equal(res.Data.Facets.MatchCounts, sortedKeys(counts)) {
-		t.Fatalf("facets must describe the listed entries: sizes %v %v, matches %v %v",
-			res.Data.Facets.TableSizes, sortedKeys(sizes), res.Data.Facets.MatchCounts, sortedKeys(counts))
+	if !containsAll(res.Data.Facets.FairEliminations, wantFair) ||
+		!containsAll(res.Data.Facets.TableSizes, wantSizes) || !containsAll(res.Data.Facets.MatchCounts, wantCounts) {
+		t.Fatalf("facets must cover the listed entries: fair %v %v, sizes %v %v, matches %v %v",
+			res.Data.Facets.FairEliminations, wantFair, res.Data.Facets.TableSizes, wantSizes, res.Data.Facets.MatchCounts, wantCounts)
 	}
 }
 
@@ -232,6 +261,15 @@ func sortedKeys(set map[int]bool) []int {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+func containsAll[T comparable](sup, sub []T) bool {
+	for _, v := range sub {
+		if !slices.Contains(sup, v) {
+			return false
+		}
+	}
+	return true
 }
 
 // createPlansTournament registers an n-player tournament over one game with
@@ -360,7 +398,7 @@ func TestTournament_BracketPlans(t *testing.T) {
 	// The advances chip keeps plans whose every non-final round advances the
 	// listed count — the flagship 4+4 → 2 plan qualifies for advances=2, and
 	// the facets still describe the whole space. The display filters belong to
-	// the legacy list.
+	// the complete list.
 	w = doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single&advances=2&grouped=false", admin, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("bracket-plans?advances=2: %d %s", w.Code, w.Body.String())
@@ -386,7 +424,7 @@ func TestTournament_BracketPlans(t *testing.T) {
 
 	// The rematches=without chip keeps only plans whose every slot takes its
 	// players from different previous-round slots — no such plan exists on a
-	// 4-seat-only pool, so the legacy list empties while the facets stay.
+	// 4-seat-only pool, so the complete list empties while the facets stay.
 	w = doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single&rematches=without&grouped=false", admin, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("bracket-plans?rematches=without: %d %s", w.Code, w.Body.String())
@@ -419,19 +457,19 @@ func TestTournament_BracketPlans(t *testing.T) {
 		t.Fatalf("the display filters must not narrow the grouped list: %d vs %d", len(keptPlans.Data.Plans), len(singlePlans.Data.Plans))
 	}
 
-	// The legacy single-elimination space — on a 4-seat-only pool it is the
+	// The complete single-elimination space — on a 4-seat-only pool it is the
 	// flagship alone — then rematches=with over it: the chip keeps every plan,
 	// since every one of them seats tablemates together.
 	w = doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single&grouped=false", admin, "")
 	if w.Code != http.StatusOK {
-		t.Fatalf("bracket-plans legacy single: %d %s", w.Code, w.Body.String())
+		t.Fatalf("bracket-plans complete single: %d %s", w.Code, w.Body.String())
 	}
-	var legacySingle bracketPlansJSON
-	if err := json.Unmarshal(w.Body.Bytes(), &legacySingle); err != nil {
-		t.Fatalf("decode legacy single plans: %v", err)
+	var completeSingle bracketPlansJSON
+	if err := json.Unmarshal(w.Body.Bytes(), &completeSingle); err != nil {
+		t.Fatalf("decode complete single plans: %v", err)
 	}
-	if len(legacySingle.Data.Plans) == 0 {
-		t.Fatalf("8/{{4}} must offer legacy single-elim plans")
+	if len(completeSingle.Data.Plans) == 0 {
+		t.Fatalf("8/{{4}} must offer complete single-elim plans")
 	}
 	w = doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans?elimination=single&rematches=with&grouped=false", admin, "")
 	if w.Code != http.StatusOK {
@@ -441,9 +479,9 @@ func TestTournament_BracketPlans(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &dirtyPlans); err != nil {
 		t.Fatalf("decode with-rematches plans: %v", err)
 	}
-	if len(dirtyPlans.Data.Plans) != len(legacySingle.Data.Plans) {
+	if len(dirtyPlans.Data.Plans) != len(completeSingle.Data.Plans) {
 		t.Fatalf("rematches=with must keep every single-elim plan: %d vs %d",
-			len(dirtyPlans.Data.Plans), len(legacySingle.Data.Plans))
+			len(dirtyPlans.Data.Plans), len(completeSingle.Data.Plans))
 	}
 	for _, plan := range dirtyPlans.Data.Plans {
 		if !planHasRematch(plan.Plan) {
@@ -552,7 +590,7 @@ type bracketJSON struct {
 // TestTournament_BracketPlanEntries lists one pool both ways (ADR-44). The
 // grouped list shows the best plan of each shape with the closest ones first
 // — on a clean count every shape is exactly fair, on an awkward one the
-// facets say that none is — and the legacy list keeps the whole space up to
+// facets say that none is — and the complete list keeps the whole space up to
 // its cap.
 func TestTournament_BracketPlanEntries(t *testing.T) {
 	pool, cleanup := setupTestDB(t)
@@ -591,21 +629,49 @@ func TestTournament_BracketPlanEntries(t *testing.T) {
 		t.Fatalf("facets table_sizes: %v", got)
 	}
 
-	// The legacy list is completeness: every plan of both families in list
-	// order, cut at the cap.
-	legacy, _ := listBracketPlans(t, router, admin, clean, "grouped=false")
-	checkPlanEntries(t, legacy, false)
-	if len(legacy.Data.Plans) != legacy.Data.Cap || len(legacy.Data.Plans) <= len(grouped.Data.Plans) || !legacy.Data.Truncated {
-		t.Fatalf("the legacy list must fill its cap: %d plans of cap %d against %d shapes, truncated=%v",
-			len(legacy.Data.Plans), legacy.Data.Cap, len(grouped.Data.Plans), legacy.Data.Truncated)
+	// The complete list is every plan of both families in the same order,
+	// cut at the cap: its head is exactly fair — the 198 fair plans of the
+	// space come first — and it is far longer than the default list.
+	complete, _ := listBracketPlans(t, router, admin, clean, "grouped=false")
+	checkPlanEntries(t, complete, false)
+	if len(complete.Data.Plans) != complete.Data.Cap || len(complete.Data.Plans) <= len(grouped.Data.Plans) || !complete.Data.Truncated {
+		t.Fatalf("the complete list must fill its cap: %d plans of cap %d against %d shapes, truncated=%v",
+			len(complete.Data.Plans), complete.Data.Cap, len(grouped.Data.Plans), complete.Data.Truncated)
+	}
+	fairHead := 0
+	for _, e := range complete.Data.Plans {
+		if !e.Fairness.Equal {
+			break
+		}
+		fairHead++
+	}
+	if fairHead < 190 {
+		t.Fatalf("the complete list must lead with its exactly fair plans, got %d of %d", fairHead, len(complete.Data.Plans))
+	}
+
+	// «Преобладающий размер стола» filters the complete list on the server,
+	// before the cap, and leaves the facets whole.
+	threes, _ := listBracketPlans(t, router, admin, clean, "grouped=false&dominant_sizes=3")
+	checkPlanEntries(t, threes, false)
+	for _, e := range threes.Data.Plans {
+		if e.Shape.DominantSize != 3 {
+			t.Fatalf("dominant_sizes=3 leaked a plan of dominant size %d: %+v", e.Shape.DominantSize, e.Plan.Rounds)
+		}
+	}
+	if got := threes.Data.Facets.TableSizes; !slices.Equal(got, []int{3, 4}) {
+		t.Fatalf("facets must offer every size whatever the filter: %v", got)
 	}
 
 	// 7 players on the same pool is an awkward count: no exactly fair shape
 	// exists and the facets say so; the list leads with the closest ones —
-	// single elimination from ×1.333, double elimination from ×1.037.
+	// fairness comes before the family, so the ×1.037 double-elimination
+	// shape precedes every ×1.333 single-elimination one.
 	awkward := createPlansTournament(t, pool, router, admin, gameID, 3, 4, 7, "Кубок семерых")
 	awk, _ := listBracketPlans(t, router, admin, awkward, "")
 	checkPlanEntries(t, awk, true)
+	if head := awk.Data.Plans[0]; head.Plan.Elimination != "double" || head.Fairness.Spread < 1.03 || head.Fairness.Spread > 1.04 {
+		t.Fatalf("an awkward count must lead with its closest plan, a double-elimination one: %+v", head.Fairness)
+	}
 	singles, doubles := []bracketPlanEntryDoc{}, []bracketPlanEntryDoc{}
 	for _, e := range awk.Data.Plans {
 		if e.Fairness.Equal {
@@ -633,7 +699,7 @@ func TestTournament_BracketPlanEntries(t *testing.T) {
 // list's head — an exactly fair plan over two equal first tables — starts
 // verbatim and the bracket follows it, and so does the former default
 // 4+2 → 1 · final 2 → 1 (×2.00): the grouped list no longer offers it, the
-// legacy list does, and OffersPlan still accepts it.
+// complete list does, and OffersPlan still accepts it.
 func TestTournament_BracketPlanStart(t *testing.T) {
 	pool, cleanup := setupTestDB(t)
 	defer cleanup()
@@ -644,7 +710,7 @@ func TestTournament_BracketPlanStart(t *testing.T) {
 	fair := createPlansTournament(t, pool, router, admin, gameID, 2, 4, 6, "Кубок равных")
 	unequal := createPlansTournament(t, pool, router, admin, gameID, 2, 4, 6, "Кубок прежних")
 
-	grouped, raw := listBracketPlans(t, router, admin, fair, "?elimination=single")
+	grouped, raw := listBracketPlans(t, router, admin, fair, "elimination=single")
 	head := grouped.Data.Plans[0]
 	if !head.Fairness.Equal || len(head.Plan.Rounds) != 2 || len(head.Plan.Rounds[0].Slots) != 2 ||
 		len(head.Plan.Rounds[0].Slots[0].Seats) != 3 || len(head.Plan.Rounds[0].Slots[1].Seats) != 3 {
@@ -657,9 +723,9 @@ func TestTournament_BracketPlanStart(t *testing.T) {
 
 	// The former default seats four players at a 4-seat table and two at a
 	// 2-seat one: half the field keeps 1/4, the other half 1/2.
-	legacy, legacyRaw := listBracketPlans(t, router, admin, unequal, "?elimination=single&grouped=false")
+	complete, completeRaw := listBracketPlans(t, router, admin, unequal, "elimination=single&grouped=false")
 	idx := -1
-	for i, e := range legacy.Data.Plans {
+	for i, e := range complete.Data.Plans {
 		r := e.Plan.Rounds
 		if len(r) == 2 && r[0].Advance == 1 && len(r[0].Slots) == 2 {
 			a, b := len(r[0].Slots[0].Seats), len(r[0].Slots[1].Seats)
@@ -670,9 +736,13 @@ func TestTournament_BracketPlanStart(t *testing.T) {
 		}
 	}
 	if idx < 0 {
-		t.Fatalf("the legacy list must offer 4+2 → 1 · final 2 → 1")
+		forms := []string{}
+		for _, e := range complete.Data.Plans {
+			forms = append(forms, planForm(e.Plan))
+		}
+		t.Fatalf("the complete list must offer 4+2 → 1 · final 2 → 1, got %d plans: %s", len(forms), strings.Join(forms, "; "))
 	}
-	old := legacy.Data.Plans[idx]
+	old := complete.Data.Plans[idx]
 	if old.Fairness.Equal || old.Fairness.Spread < 1.99 {
 		t.Fatalf("4+2 → 1 · final 2 → 1 must read ×2.00: %+v", old.Fairness)
 	}
@@ -681,8 +751,8 @@ func TestTournament_BracketPlanStart(t *testing.T) {
 			t.Fatalf("a plan twice as generous to some seats is not a shape of the grouped list")
 		}
 	}
-	if w := doJSON(t, router, http.MethodPost, "/tournaments/"+unequal+"/start", admin, fmt.Sprintf(`{"plan":%s}`, legacyRaw[idx])); w.Code != http.StatusOK {
-		t.Fatalf("start with a plan only the legacy list offers: %d %s", w.Code, w.Body.String())
+	if w := doJSON(t, router, http.MethodPost, "/tournaments/"+unequal+"/start", admin, fmt.Sprintf(`{"plan":%s}`, completeRaw[idx])); w.Code != http.StatusOK {
+		t.Fatalf("start with a plan only the complete list offers: %d %s", w.Code, w.Body.String())
 	}
 	assertBracketFollows(t, getBracket(t, router, unequal), old.Plan)
 }

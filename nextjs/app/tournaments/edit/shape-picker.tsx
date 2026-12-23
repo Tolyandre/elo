@@ -17,12 +17,10 @@ import { useAsyncResource } from "@/hooks/useAsyncResource";
 import {
     eliminationShortLabel,
     fairnessLabel,
-    matchesLabel,
     participantsLabel,
     planEntryLabel,
     planPreview,
     roundLabel,
-    roundsLabel,
 } from "../labels";
 import { PlanBracketPreview } from "../plan-bracket-preview";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -40,34 +38,24 @@ import { HelpHint } from "@/components/help-hint";
 import { cn } from "@/lib/utils";
 
 /**
- * The bracket shape picker (ADR-44; ADR-26 §UI). The valid plans are a pure
+ * The bracket shape picker (ADR-44; ADR-26 §UI). The plans are a pure
  * function of (participant count, pool) — fetched from the SAVED tournament
  * state, so the list refreshes right after a config save.
  *
- * The default list is fairness-ranked with one plan per shape; «Сетка»,
- * «Столы» and «Матчи» narrow the returned representatives client-side, so the
- * request is refetched only when the pool or the participant list changes.
- * «Ещё фильтры» switches to the legacy list — every plan, with the six chip
- * rows that travel as query parameters, so the server's plan cap always
- * applies to the current condition.
+ * The picker lists every plan, the fairest first, up to the server's cap.
+ * «Сетка» and «Преобладающий размер стола» narrow it on the server: the cap
+ * keeps the fairest plans of the whole list, so a filter applied here would
+ * only see those. The facets describe the plans before the two filters, so
+ * every chip stays on offer. The chosen plan's fairness stands under its
+ * preview.
  * Starting is blocked while the registration editor holds unsaved changes —
  * plans describe the saved configuration, so a start would drop the draft.
  */
 
 type Family = "single" | "double";
-type ByeFilter = "any" | "with" | "without";
-type RematchFilter = "any" | "with" | "without";
 
 function toggleIn<T>(list: T[], v: T): T[] {
     return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
-}
-
-/** Whether an entry passes the «Сетка», «Столы» and «Матчи» selections. */
-function matchesGrouped(entry: BracketPlanEntry, families: Family[], sizes: number[], matches: number[]): boolean {
-    if (families.length > 0 && !families.includes(entry.plan.elimination)) return false;
-    if (sizes.length > 0 && !sizes.includes(entry.shape.dominant_size)) return false;
-    if (matches.length > 0 && !matches.includes(entry.shape.tables)) return false;
-    return true;
 }
 
 export function ShapePicker({
@@ -82,53 +70,30 @@ export function ShapePicker({
 }) {
     const participants = t.participant_ids ?? [];
     const eligible = t.games.length > 0 && participants.length >= 2;
-    // The saved pool + participant count determine the default list.
+    // The saved pool + participant count determine the plans.
     const poolKey = useMemo(() => JSON.stringify(t.games), [t.games]);
 
     const [families, setFamilies] = useState<Family[]>([]);
     const [sizes, setSizes] = useState<number[]>([]);
-    const [matches, setMatches] = useState<number[]>([]);
-    const [legacyOpen, setLegacyOpen] = useState(false);
-    const [roundsFilter, setRoundsFilter] = useState<number[]>([]);
-    const [byeFilter, setByeFilter] = useState<ByeFilter>("any");
-    const [shapeFilter, setShapeFilter] = useState<string[]>([]);
-    const [advanceFilter, setAdvanceFilter] = useState<number[]>([]);
-    const [rematchFilter, setRematchFilter] = useState<RematchFilter>("any");
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [starting, setStarting] = useState(false);
     const [error2, setError2] = useState("");
+    const [selectedCanon, setSelectedCanon] = useState<string | null>(null);
 
-    const legacyFilters: BracketPlanFilters = useMemo(
+    const filters: BracketPlanFilters = useMemo(
         () => ({
             grouped: false,
             elimination: families.length > 0 ? families : undefined,
-            rounds: roundsFilter.length > 0 ? roundsFilter : undefined,
-            byes: byeFilter !== "any" ? byeFilter : undefined,
-            first_shapes: shapeFilter.length > 0 ? shapeFilter : undefined,
-            advances: advanceFilter.length > 0 ? advanceFilter : undefined,
-            rematches: rematchFilter !== "any" ? rematchFilter : undefined,
+            dominant_sizes: sizes.length > 0 ? sizes : undefined,
         }),
-        [families, roundsFilter, byeFilter, shapeFilter, advanceFilter, rematchFilter],
+        [families, sizes],
     );
-    const legacyFiltersKey = JSON.stringify(legacyFilters);
+    const filtersKey = JSON.stringify(filters);
 
     const { data, loading, error } = useAsyncResource(async () => {
         if (!eligible) return null;
-        return legacyOpen
-            ? getTournamentBracketPlansPromise(t.id, legacyFilters)
-            : getTournamentBracketPlansPromise(t.id);
-    }, [t.id, poolKey, participants.length, eligible, legacyOpen, legacyFiltersKey]);
-
-    const [selectedCanon, setSelectedCanon] = useState<string | null>(null);
-    // The selection survives refetches by identity: a plan still offered
-    // under the narrowed filters stays picked.
-    const listed = data?.plans ?? [];
-    const entries = legacyOpen
-        ? listed.filter((e) => families.length === 0 || families.includes(e.plan.elimination))
-        : listed.filter((e) => matchesGrouped(e, families, sizes, matches));
-    const selected: BracketPlanEntry | undefined =
-        entries.find((e) => JSON.stringify(e.plan) === selectedCanon);
-    const plan: TournamentPlan | null = selected?.plan ?? null;
+        return getTournamentBracketPlansPromise(t.id, filters);
+    }, [t.id, poolKey, participants.length, eligible, filtersKey]);
 
     // A fresh pool or participant list invalidates the chips — reset them
     // during render, the moment the new configuration is first seen.
@@ -137,14 +102,15 @@ export function ShapePicker({
         setConfigFor(`${poolKey}|${participants.length}`);
         setFamilies([]);
         setSizes([]);
-        setMatches([]);
-        setRoundsFilter([]);
-        setByeFilter("any");
-        setShapeFilter([]);
-        setAdvanceFilter([]);
-        setRematchFilter("any");
         setSelectedCanon(null);
     }
+
+    // The selection survives refetches by identity: a plan still offered
+    // under the filters stays picked.
+    const listed = data?.plans ?? [];
+    const selected: BracketPlanEntry | undefined =
+        listed.find((e) => JSON.stringify(e.plan) === selectedCanon);
+    const plan: TournamentPlan | null = selected?.plan ?? null;
 
     const start = async () => {
         if (!plan) return;
@@ -173,24 +139,11 @@ export function ShapePicker({
     }
 
     const facets = data?.facets;
-    // Every chip of a row stays on show; one goes dim while no representative
-    // has its value under the other rows' selections, so no combination of
-    // the three controls empties the list.
-    const familyOnOffer = (f: Family): boolean => legacyOpen || families.includes(f)
-        || listed.some((e) => e.plan.elimination === f && matchesGrouped(e, [], sizes, matches));
-    const sizeOnOffer = (s: number): boolean => sizes.includes(s)
-        || listed.some((e) => e.shape.dominant_size === s && matchesGrouped(e, families, [], matches));
-    const matchOnOffer = (m: number): boolean => matches.includes(m)
-        || listed.some((e) => e.shape.tables === m && matchesGrouped(e, families, sizes, []));
-    // The badges the list carries, best to worst: the legend under the hint.
-    const hasFair = entries.some((e) => e.fairness.equal);
-    const worstSpread = entries.reduce(
-        (worst, e) => (e.fairness.equal ? worst : Math.max(worst, e.fairness.spread)),
-        1,
-    );
-    const legacyFilterActive = families.length > 0 || roundsFilter.length > 0 || byeFilter !== "any"
-        || shapeFilter.length > 0 || advanceFilter.length > 0 || rematchFilter !== "any";
-    const longest = listed.reduce((n, e) => Math.max(n, e.shape.tables), 0);
+    const filterActive = families.length > 0 || sizes.length > 0;
+    // A selected size stays clickable even when the filtered families have
+    // no plan of that size.
+    const sizeChips = [...new Set([...(facets?.table_sizes ?? []), ...sizes])].sort((a, b) => a - b);
+    const hasFair = listed.some((e) => e.fairness.equal);
 
     return (
         <div className="pt-4 border-t space-y-3">
@@ -207,37 +160,34 @@ export function ShapePicker({
             {data && facets && (
                 <>
                     {/* The family row stays visible while a family filter is
-                        active: in the legacy list facets only describe the
-                        explored families, so the selected family's facet alone
-                        must not hide the chip that would unselect it. */}
+                        active: with one family requested the facets describe
+                        it alone, so the other family's chip must not look to
+                        them for its offer — it stays clickable to switch. */}
                     {(families.length > 0 || facets.eliminations.length > 1) && (
                         <FilterRow label="Сетка">
                             <FilterChip
                                 active={families.includes("single")}
-                                disabled={!familyOnOffer("single")}
                                 onClick={() => setFamilies(toggleIn(families, "single"))}
                             >
                                 Одиночное выбывание
                             </FilterChip>
                             <FilterChip
                                 active={families.includes("double")}
-                                disabled={!familyOnOffer("double")}
                                 onClick={() => setFamilies(toggleIn(families, "double"))}
                             >
                                 Двойное выбывание
                             </FilterChip>
                         </FilterRow>
                     )}
-                    {!legacyOpen && (facets.table_sizes.length > 1 || sizes.length > 0) && (
+                    {(sizes.length > 0 || facets.table_sizes.length > 1) && (
                         <FilterRow
-                            label="Столы"
-                            hint="Преобладающий размер столов формы. Отдельные столы — чаще всего финал — могут быть больше или меньше."
+                            label="Преобладающий размер стола"
+                            hint="Размер, за которым играется больше всего столов формы. Отдельные столы — чаще всего финал — могут быть больше или меньше."
                         >
-                            {facets.table_sizes.map((s) => (
+                            {sizeChips.map((s) => (
                                 <FilterChip
                                     key={s}
                                     active={sizes.includes(s)}
-                                    disabled={!sizeOnOffer(s)}
                                     onClick={() => setSizes(toggleIn(sizes, s))}
                                 >
                                     По {s}
@@ -245,152 +195,21 @@ export function ShapePicker({
                             ))}
                         </FilterRow>
                     )}
-                    {!legacyOpen && (facets.match_counts.length > 1 || matches.length > 0) && (
-                        <FilterRow
-                            label="Матчи"
-                            hint="Сколько столов будет сыграно за весь турнир. Меньше — турнир короче, больше — каждый сыграет больше партий."
-                        >
-                            {facets.match_counts.map((m) => (
-                                <FilterChip
-                                    key={m}
-                                    active={matches.includes(m)}
-                                    disabled={!matchOnOffer(m)}
-                                    onClick={() => setMatches(toggleIn(matches, m))}
-                                >
-                                    {matchesLabel(m)}
-                                </FilterChip>
-                            ))}
-                        </FilterRow>
-                    )}
-                    {legacyOpen && (
-                        <>
-                            {facets.round_counts.length > 1 && (
-                                <FilterRow
-                                    label="Раунды"
-                                    hint="Сколько этапов займёт турнир по расписанию: раунды, которые играются одновременно (верхняя и нижняя сетка), считаются одним — как колонки в предпросмотре. Для одиночного выбывания это просто число раундов."
-                                >
-                                    {facets.round_counts.map((n) => (
-                                        <FilterChip
-                                            key={n}
-                                            active={roundsFilter.includes(n)}
-                                            onClick={() => setRoundsFilter(toggleIn(roundsFilter, n))}
-                                        >
-                                            {roundsLabel(n)}
-                                        </FilterChip>
-                                    ))}
-                                </FilterRow>
-                            )}
-                            {facets.advances.length > 1 && (
-                                <FilterRow
-                                    label="Продвижение"
-                                    hint="Сколько игроков выходит из каждого стола в следующий раунд — в превью это «→ N». Относится к каждому раунду, кроме финала: он всегда оставляет одного чемпиона."
-                                >
-                                    {facets.advances.map((n) => (
-                                        <FilterChip
-                                            key={n}
-                                            active={advanceFilter.includes(n)}
-                                            onClick={() => setAdvanceFilter(toggleIn(advanceFilter, n))}
-                                        >
-                                            По {n}
-                                        </FilterChip>
-                                    ))}
-                                </FilterRow>
-                            )}
-                            {facets.has_byes && !facets.all_byes && (
-                                <FilterRow
-                                    label="Баи"
-                                    hint="Бай — пропуск первого раунда без игры: когда участников нельзя расставить по полным столам так, чтобы сетка сошлась, первый раунд играют за меньшим числом столов, а остальные начинают сразу со второго. Пропустить больше одного раунда нельзя."
-                                >
-                                    <FilterChip
-                                        active={byeFilter === "with"}
-                                        onClick={() => setByeFilter(byeFilter === "with" ? "any" : "with")}
-                                    >
-                                        С баями
-                                    </FilterChip>
-                                    <FilterChip
-                                        active={byeFilter === "without"}
-                                        onClick={() => setByeFilter(byeFilter === "without" ? "any" : "without")}
-                                    >
-                                        Без баев
-                                    </FilterChip>
-                                </FilterRow>
-                            )}
-                            {facets.first_shapes.length > 1 && (
-                                <FilterRow label="Первый раунд">
-                                    {facets.first_shapes.map((s) => (
-                                        <FilterChip
-                                            key={s}
-                                            active={shapeFilter.includes(s)}
-                                            onClick={() => setShapeFilter(toggleIn(shapeFilter, s))}
-                                        >
-                                            {s}
-                                        </FilterChip>
-                                    ))}
-                                </FilterRow>
-                            )}
-                            {facets.has_rematches && !facets.all_rematches && (
-                                <FilterRow
-                                    label="Повторы"
-                                    hint="Без повторов: каждый новый стол собирается из игроков с разных столов прошлого раунда — те, кто играл вместе, сразу не встретятся. С повторами: возможен стол, где снова играют игроки одного стола прошлого раунда."
-                                >
-                                    <FilterChip
-                                        active={rematchFilter === "without"}
-                                        onClick={() => setRematchFilter(rematchFilter === "without" ? "any" : "without")}
-                                    >
-                                        Без повторов
-                                    </FilterChip>
-                                    <FilterChip
-                                        active={rematchFilter === "with"}
-                                        onClick={() => setRematchFilter(rematchFilter === "with" ? "any" : "with")}
-                                    >
-                                        С повторами
-                                    </FilterChip>
-                                </FilterRow>
-                            )}
-                        </>
-                    )}
-                    {/* The legacy list is a completeness aid over the same
-                        plans: it has nothing to show when the pool yields none. */}
-                    {listed.length > 0 && (
-                        <div>
-                            <FilterChip
-                                active={legacyOpen}
-                                onClick={() => setLegacyOpen(!legacyOpen)}
-                            >
-                                Ещё фильтры
-                            </FilterChip>
-                        </div>
-                    )}
                     {listed.length === 0 ? (
                         <p className="text-sm text-muted-foreground">
-                            {legacyFilterActive
+                            {filterActive
                                 ? "Под выбранные фильтры не подходит ни одна форма — снимите часть фильтров."
                                 : "Для этого пула игр и числа участников форм сетки нет — измените пул (добавьте игры с другой вместимостью) или список участников."}
                         </p>
-                    ) : entries.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">
-                            Под выбранные фильтры не подходит ни одна форма — снимите часть фильтров.
-                        </p>
                     ) : (
                         <>
-                            {facets.fair_eliminations.length === 0 && (
+                            {!hasFair && (
                                 <p className="text-sm text-muted-foreground">
-                                    {`Для ${participantsLabel(participants.length)} с такими играми равных шансов добиться нельзя${legacyOpen ? "" : " — ниже самые близкие формы"}.`}
+                                    {filterActive
+                                        ? "С такими фильтрами равных шансов нет — в начале списка самые близкие формы."
+                                        : `Для ${participantsLabel(participants.length)} с такими играми равных шансов добиться нельзя — в начале списка самые близкие формы.`}
                                 </p>
                             )}
-                            <div className="flex items-center gap-2 flex-wrap">
-                                {/* w-28 keeps the legend's labels in one column with the rows above. */}
-                                <span className="inline-flex w-28 shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
-                                    Шансы
-                                    <HelpHint label="Что значит «равные шансы»?">
-                                        При равной силе игроков у каждого места в первом раунде одинаковые
-                                        шансы стать чемпионом. «×1,33» значит, что у самого удачного места
-                                        шансы в 1,33 раза выше, чем у самого неудачного.
-                                    </HelpHint>
-                                </span>
-                                {hasFair && <FairnessBadge fairness={{ equal: true, spread: 1 }} />}
-                                {worstSpread > 1 && <FairnessBadge fairness={{ equal: false, spread: worstSpread }} />}
-                            </div>
                             <Select
                                 // Controlled with "" as the no-selection value: the
                                 // config reset (fresh pool/participants after a
@@ -412,7 +231,7 @@ export function ShapePicker({
                                     </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {entries.map((e) => {
+                                    {listed.map((e) => {
                                         const canon = JSON.stringify(e.plan);
                                         return (
                                             <SelectItem
@@ -432,17 +251,27 @@ export function ShapePicker({
                     )}
                     {data.truncated && (
                         <p className="text-xs text-muted-foreground">
-                            {legacyOpen
-                                ? `Показаны первые ${data.plans.length} вариантов (лимит ${data.cap}) — всего больше.`
-                                : longest > 0
-                                    ? `Поиск остановлен на лимите — показаны формы до ${matchesLabel(longest)}.`
-                                    : "Поиск остановлен на лимите — формы не найдены."}
+                            {`Показаны первые ${data.plans.length} вариантов (лимит ${data.cap}) — всего больше.`}
                         </p>
                     )}
                     {plan && selected && (
-                        <div className="rounded-xl border p-3">
-                            <h3 className="mb-2 text-sm font-semibold">Предпросмотр выбранной формы</h3>
+                        <div className="space-y-3 rounded-xl border p-3">
+                            <h3 className="text-sm font-semibold">Предпросмотр выбранной формы</h3>
                             <PlanBracketPreview plan={plan} />
+                            <div className="flex items-center gap-2 flex-wrap">
+                                {/* w-32 lines the label up with the rows above. */}
+                                <span className="inline-flex w-32 shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                                    Справедливость
+                                    <HelpHint label="Что значит «справедливость»?">
+                                        Насколько форма выравнивает шансы на победу. При равной силе
+                                        игроков у каждого места в первом раунде одинаковые шансы стать
+                                        чемпионом. «×1,33» значит, что у самого удачного места шансы в
+                                        1,33 раза выше, чем у самого неудачного. Список форм выстроен
+                                        от самых справедливых.
+                                    </HelpHint>
+                                </span>
+                                <FairnessBadge fairness={selected.fairness} />
+                            </div>
                         </div>
                     )}
                     {error2 && <div className="text-destructive text-sm">{error2}</div>}
@@ -480,9 +309,9 @@ export function ShapePicker({
 function FilterRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
     return (
         <div className="flex items-center gap-2 flex-wrap">
-            {/* w-28 fits the longest label («Продвижение» + the hint icon);
-                anything narrower lets the icon overflow onto the chips. */}
-            <span className="inline-flex w-28 shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+            {/* w-32 wraps «Преобладающий размер стола» onto two lines and
+                keeps the hint icon off the chips. */}
+            <span className="inline-flex w-32 shrink-0 items-center gap-1 text-xs text-muted-foreground">
                 {label}
                 {hint && <HelpHint label={`Что значит «${label}»?`}>{hint}</HelpHint>}
             </span>
@@ -493,13 +322,10 @@ function FilterRow({ label, hint, children }: { label: string; hint?: string; ch
 
 function FilterChip({
     active,
-    disabled,
     onClick,
     children,
 }: {
     active: boolean;
-    /** Off offer: no representative has this value under the other selections. */
-    disabled?: boolean;
     onClick: () => void;
     children: ReactNode;
 }) {
@@ -507,14 +333,12 @@ function FilterChip({
         <button
             type="button"
             aria-pressed={active}
-            disabled={disabled}
             onClick={onClick}
             className={cn(
                 "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap transition-colors focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                 active
                     ? "border-transparent bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
-                "disabled:opacity-50 disabled:pointer-events-none",
             )}
         >
             {children}
@@ -540,7 +364,7 @@ function FairnessBadge({ fairness }: { fairness: Pick<BracketPlanFairness, "equa
 }
 
 /**
- * A listed entry: its round chips, then what tells the shapes apart — «3
+ * A listed entry: its round chips, then what tells the plans apart — «3
  * матча · 2 раунда · столы по 4» — with the fairness badge. The trigger shows
  * the chips alone.
  */

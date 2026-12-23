@@ -51,32 +51,34 @@ export async function unregisterFromTournamentPromise(id: Base58ID) {
 
 export interface BracketPlanFilters {
     /**
-     * `false` returns the legacy list — every plan, with the display filters
-     * below. The default list shows the best plan of each shape, ranked by
-     * fairness (ADR-44), and takes no display filters.
+     * `false` returns the complete list — every plan, the fairest first, with
+     * the display filters below. The default list shows the best plan of each
+     * shape, ranked by fairness (ADR-44), and takes no display filters.
      */
     grouped?: boolean;
     /** Families to explore; absent = both. Applies to both lists. */
     elimination?: ("single" | "double")[];
-    /** Legacy list only. Schedule stage counts to keep; absent = all. */
+    /** Complete list only. Dominant table sizes to keep — the most frequent seat count of a plan; absent = all. */
+    dominant_sizes?: number[];
+    /** Complete list only. Schedule stage counts to keep; absent = all. */
     rounds?: number[];
-    /** Legacy list only. Keep only plans with/without bye seats; absent = any. */
+    /** Complete list only. Keep only plans with/without bye seats; absent = any. */
     byes?: "with" | "without";
-    /** Legacy list only. First-round table shapes to keep (e.g. "4+4"); absent = all. */
+    /** Complete list only. First-round table shapes to keep (e.g. "4+4"); absent = all. */
     first_shapes?: string[];
-    /** Legacy list only. Per-round advance counts; every non-final round must be listed. */
+    /** Complete list only. Per-round advance counts; every non-final round must be listed. */
     advances?: number[];
-    /** Legacy list only. Whether a next-round slot may seat players of one previous-round slot together. */
+    /** Complete list only. Whether a next-round slot may seat players of one previous-round slot together. */
     rematches?: "with" | "without";
 }
 
 /** One page of the bracket-plan list: the entries in list order and the facets of the explored families. */
 export interface BracketPlansPage {
-    /** The best plan of each shape, or every plan up to `cap` in the legacy list. */
+    /** The best plan of each shape, or every plan up to `cap` in the complete list. */
     plans: BracketPlanEntry[];
-    /** A search budget cut a family's search (the legacy list: the cap cut the list) — longer shapes may be missing. */
+    /** A search budget cut a family's search (the complete list: the cap cut the list too) — longer shapes may be missing. */
     truncated: boolean;
-    /** The legacy list's cap; the default list ignores it. */
+    /** The complete list's cap; the default list ignores it. */
     cap: number;
     facets: BracketPlanFacets;
 }

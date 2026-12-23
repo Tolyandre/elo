@@ -542,7 +542,7 @@ export interface paths {
         };
         /**
          * List the bracket shapes for the current participant count and pool
-         * @description Editor only. A pure function of (participant count, game pool) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. Every plan carries the title odds of its starting seats under equal-strength players (ADR-44): a plan is exactly fair when every seat's odds are the same, and its spread is the best-off seat's odds over the worst-off one's (×1.00 is fair). By default (`grouped=true`) the list is fairness-ranked with one plan per shape — a shape being the family, its dominant table size and its number of matches. It leads with the exactly fair shapes and shows the best plan of each shape, ordered by family, fairness, spread and matches; `facets.table_sizes` and `facets.match_counts` are the options to pick from. Where no exactly fair plan exists the closest shapes are listed and `facets.fair_eliminations` is empty. `truncated` reports that a search budget cut a family's search: shapes with more matches than the longest entry may then be missing. `elimination` selects the families in both modes. With `grouped=false` the legacy list is returned for completeness: every plan of the unrestricted search in the same order, the display filters below applied before the cap — the response is the first `cap` plans of the current condition — with facets describing every plan of the explored families regardless of the display filters, so chips never lose options.
+         * @description Editor only. A pure function of (participant count, game pool) — nothing is stored; both families are offered side by side and the elimination type is decided with the chosen plan at start. Every plan carries the title odds of its starting seats under equal-strength players (ADR-44): a plan is exactly fair when every seat's odds are the same, and its spread is the best-off seat's odds over the worst-off one's (×1.00 is fair). Both lists take the same order: exactly fair plans first, then by spread (rounded to two decimals) and number of matches — the family comes last, so the closest double-elimination plan of an awkward count precedes every single-elimination one. By default (`grouped=true`) the list is one plan per shape — a shape being the family, its dominant table size and its number of matches — showing the best plan of each shape; `facets.table_sizes` and `facets.match_counts` are the options to pick from. Where no exactly fair plan exists the closest shapes are listed and `facets.fair_eliminations` is empty. `truncated` reports that a search budget cut a family's search: shapes with more matches than the longest entry may then be missing. `elimination` selects the families in both modes. With `grouped=false` the complete list is returned: every plan the same two passes find, in that order, the display filters below applied before the cap — the response is the first `cap` plans of the current condition, the fairest ones. At a clean count the passes hold thousands of exactly fair plans, so the cap is filled with fair ones; at an awkward count every plan found is listed, closest first. Facets describe every enumerated plan of the explored families regardless of the display filters and the cap, so chips never lose options.
          */
         get: operations["ListTournamentBracketPlans"];
         put?: never;
@@ -2003,9 +2003,9 @@ export interface components {
             status: string;
             data: {
                 plans: components["schemas"]["BracketPlanEntry"][];
-                /** @description A search budget cut a family's search (or, in the legacy list, the cap cut the list): shapes with more matches than the longest entry may be missing. */
+                /** @description A search budget cut a family's search, or — in the complete list — the cap cut the list: longer plans may then be missing. */
                 truncated: boolean;
-                /** @description The legacy list's cap; the default list ignores it. */
+                /** @description The complete list's cap; the default list ignores it. */
                 cap: number;
                 facets: components["schemas"]["BracketPlanFacets"];
             };
@@ -2625,7 +2625,7 @@ export interface components {
             /** @description The tournament's name, denormalized for display. */
             tournament_name: string;
         };
-        /** @description The option space of the explored elimination families — the shape picker's chip options. `fair_eliminations`, `table_sizes` and `match_counts` describe the listed entries in both lists; the rest describe every plan of the explored families, ignoring the display filters and the cap, so chips never lose options. */
+        /** @description The option space of the explored elimination families — the shape picker's chip options. In the complete list every field describes each enumerated plan of those families, ignoring the display filters and the cap, so chips never lose options. In the default list the last three describe the listed shapes instead. */
         BracketPlanFacets: {
             /** @description Families that yielded plans, sorted. */
             eliminations: ("single" | "double")[];
@@ -2641,11 +2641,11 @@ export interface components {
             has_rematches: boolean;
             /** @description Every plan seats players from the same previous-round slot together somewhere. */
             all_rematches: boolean;
-            /** @description Families with an exactly fair shape among the entries, sorted. Empty when no fair shape exists. */
+            /** @description Families with an exactly fair plan, sorted. Empty when no fair plan exists. */
             fair_eliminations: ("single" | "double")[];
-            /** @description Dominant table sizes of the entries, sorted ascending. */
+            /** @description Dominant table sizes, sorted ascending. */
             table_sizes: number[];
-            /** @description Match counts of the entries, sorted ascending. */
+            /** @description Match counts, sorted ascending. */
             match_counts: number[];
         };
         Tenant: {
@@ -5105,20 +5105,22 @@ export interface operations {
     ListTournamentBracketPlans: {
         parameters: {
             query?: {
-                /** @description The default list — one plan per shape, fairness-ranked; `false` returns the legacy list of every plan with the display filters and the cap below. */
+                /** @description The default list — one plan per shape; `false` returns the complete list of every plan, with the display filters and the cap below. */
                 grouped?: boolean;
                 /** @description Families to explore; repeated for several; absent = both */
                 elimination?: ("single" | "double")[];
-                /** @description Legacy list only (`grouped=false`). Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages. */
+                /** @description Complete list only (`grouped=false`). Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages. */
                 rounds?: number[];
-                /** @description Legacy list only. Keep only plans with/without bye seats; absent = any */
+                /** @description Complete list only. Keep only plans with/without bye seats; absent = any */
                 byes?: "with" | "without";
-                /** @description Legacy list only. First-round table shapes to keep (e.g. "4+4"); repeated; absent = all */
+                /** @description Complete list only. First-round table shapes to keep (e.g. "4+4"); repeated; absent = all */
                 first_shapes?: string[];
-                /** @description Legacy list only. Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all */
+                /** @description Complete list only. Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all */
                 advances?: number[];
-                /** @description Legacy list only. Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any */
+                /** @description Complete list only. Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any */
                 rematches?: "with" | "without";
+                /** @description Complete list only (`grouped=false`). Dominant table sizes to keep — the most frequent seat count of a plan, the size a plan is listed under; repeated for several; absent = all */
+                dominant_sizes?: number[];
             };
             header?: never;
             path: {
@@ -5128,7 +5130,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The plan list — one entry per shape by default, every plan in the legacy list */
+            /** @description The plan list — one entry per shape by default, every plan in the complete list */
             200: {
                 headers: {
                     [name: string]: unknown;

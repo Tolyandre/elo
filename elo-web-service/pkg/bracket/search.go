@@ -31,29 +31,33 @@ type msKey struct {
 // the filter decides what joins the result. A folding search (the grouped
 // list) keeps only the best entry of every shape instead of every plan.
 //
-// The bound deepens along one of two dimensions. The grouped list's passes
+// The bound deepens along one of two dimensions. The passes of both lists
 // count tables (byTables): the compact shapes are then complete before the
 // long ones whatever the order of candidates, and the first bound that prunes
-// nothing proves the search complete. The legacy list counts rounds, as the
-// ADR-26 enumerator always did.
+// nothing proves the search complete. The complete list's by-rounds fill and
+// OffersPlan's last resort count rounds, as the ADR-26 enumerator did.
 //
 // In target mode (target != "") nothing is materialized: emit compares
 // signatures and the search stops at the first match (OffersPlan). With probe
-// set it instead stops at the first plan at all — the question "does this
-// pass yield anything".
+// set a plan that cannot be pass 1's costs one cheap probe instead of the
+// whole pass: the search stops at the first plan at all.
 type enumerator struct {
-	sizes       []int
-	maxSeats    int
-	filter      PlanFilter
-	facets      *facetAccum
-	seen        map[string]struct{}
-	plans       []Plan
-	fold        bool
-	best        map[shapeKey]Entry
-	nodes       int
-	emitted     int
-	nodeBudget  int
-	planBudget  int
+	sizes      []int
+	maxSeats   int
+	filter     PlanFilter
+	facets     *facetAccum
+	seen       map[string]struct{}
+	plans      []Plan
+	fold       bool
+	best       map[shapeKey]Entry
+	nodes      int
+	emitted    int
+	nodeBudget int
+	planBudget int
+	// planStop ends the search inside a bound once this many plans joined
+	// the list — the last-resort search's memory bound, where reading the
+	// budget between bounds would not do.
+	planStop    int
 	truncated   bool // a budget cut the search
 	depthPruned bool // some viable state wanted more than the current bound allows
 	byTables    bool
@@ -550,6 +554,9 @@ func (e *enumerator) emit(rounds []builtRound, family string) {
 		return
 	}
 	e.plans = append(e.plans, plan)
+	if e.planStop > 0 && len(e.plans) >= e.planStop {
+		e.truncated = true
+	}
 }
 
 // materialize turns a finished round list into a Plan of the given family:

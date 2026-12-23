@@ -152,7 +152,8 @@ func (s *StrictServer) changeRegistration(ctx context.Context, rawID string, joi
 
 // ListTournamentBracketPlans serves the shape picker's list. The default is
 // the fairness-ranked list with one plan per shape (ADR-44); `grouped=false`
-// is the legacy list, where the display filters and the cap apply.
+// is the complete list — every plan the same search finds, the fairest
+// first — where the display filters and the cap apply.
 func (s *StrictServer) ListTournamentBracketPlans(ctx context.Context, request ListTournamentBracketPlansRequestObject) (ListTournamentBracketPlansResponseObject, error) {
 	filter := bracket.PlanFilter{Grouped: true}
 	if request.Params.Grouped != nil {
@@ -177,6 +178,9 @@ func (s *StrictServer) ListTournamentBracketPlans(ctx context.Context, request L
 	}
 	if request.Params.Rematches != nil {
 		filter.Rematches = string(*request.Params.Rematches)
+	}
+	if request.Params.DominantSizes != nil {
+		filter.DominantSizes = *request.Params.DominantSizes
 	}
 	res, err := s.api.TournamentService.ListBracketPlans(ctx, parseIDParam(request.Id), filter)
 	if err != nil {

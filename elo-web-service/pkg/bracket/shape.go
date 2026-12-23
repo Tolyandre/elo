@@ -159,15 +159,14 @@ func spreadHundredths(spread float64) int {
 	return int(math.Round(spread*100 + 1e-9))
 }
 
-// listKeyLess is the list order: family (single, double), exactly fair
-// first, the spread rounded to two decimals — two shapes that both read
-// ×1,33 order by length, not by a difference in the fifth decimal — then
-// matches, the exact spread, the dominant size, byes and the plan's
-// canonical form.
+// listKeyLess is the list order: exactly fair first, the spread rounded to
+// two decimals — two shapes that both read ×1,33 order by length, not by a
+// difference in the fifth decimal — then matches, the exact spread, the
+// dominant size, byes, the family (single before double) and the plan's
+// canonical form. Fairness comes before the family: the closest
+// double-elimination plan of an awkward count outranks every single-
+// elimination one, and the cap keeps the fairest plans whatever their family.
 func listKeyLess(a, b *Entry) bool {
-	if fa, fb := familyRank[a.Plan.Elimination], familyRank[b.Plan.Elimination]; fa != fb {
-		return fa < fb
-	}
 	af, bf := &a.Fairness, &b.Fairness
 	switch {
 	case af.Equal != bf.Equal:
@@ -182,6 +181,8 @@ func listKeyLess(a, b *Entry) bool {
 		return a.Shape.DominantSize < b.Shape.DominantSize
 	case af.Byes != bf.Byes:
 		return af.Byes < bf.Byes
+	case familyRank[a.Plan.Elimination] != familyRank[b.Plan.Elimination]:
+		return familyRank[a.Plan.Elimination] < familyRank[b.Plan.Elimination]
 	}
 	return a.signature() < b.signature()
 }

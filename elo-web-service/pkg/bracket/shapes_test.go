@@ -74,8 +74,40 @@ func passOneAll(t *testing.T, n int, pool []GameCapacity, elimination string) []
 
 // referenceFair memoizes, per (participants, pool, family), every exactly
 // fair plan of the unrestricted search — complete up to 9 players on the
-// three pools within the legacy node budget.
+// three pools within the node budget.
 var referenceFair = map[string][]Plan{}
+
+// referenceAll memoizes, per (participants, pool, family), the whole plan
+// space of the round-deepened search.
+var referenceAll = map[string][]Plan{}
+
+// unrestrictedAll is the whole plan space of one family: the round-deepened
+// search of ADR-26 run to exhaustion — every plan, fair or not — which is
+// the reference every fairness claim is checked against. Complete up to 9
+// players on the three pools within the node budget.
+func unrestrictedAll(t *testing.T, n int, pool []GameCapacity, elimination string) []Plan {
+	t.Helper()
+	key := fmt.Sprintf("%d|%v|%s", n, pool, elimination)
+	if all, ok := referenceAll[key]; ok {
+		return all
+	}
+	e := newEnumerator(seatSizes(pool), PlanFilter{}, newFacetAccum())
+	e.nodeBudget = dfsBudget
+	for bound := 1; bound <= maxRoundBound(n); bound++ {
+		e.bound = bound
+		e.depthPruned = false
+		e.search(drawRefs(n), elimination)
+		if e.truncated {
+			t.Fatalf("%d/%v %s: the unrestricted search hit its budget — not a complete reference", n, pool, elimination)
+		}
+		if !e.depthPruned {
+			referenceAll[key] = e.plans
+			return e.plans
+		}
+	}
+	t.Fatalf("%d/%v %s: the unrestricted search ran out of bounds — not a complete reference", n, pool, elimination)
+	return nil
+}
 
 func fairOfUnrestricted(t *testing.T, n int, pool []GameCapacity, elimination string) []Plan {
 	t.Helper()
@@ -83,14 +115,10 @@ func fairOfUnrestricted(t *testing.T, n int, pool []GameCapacity, elimination st
 	if fair, ok := referenceFair[key]; ok {
 		return fair
 	}
-	res := Enumerate(n, pool, elimination, 50_000_000)
-	if res.Truncated {
-		t.Fatalf("%d/%v %s: the unrestricted search hit its budget — not a complete reference", n, pool, elimination)
-	}
 	var fair []Plan
-	for i := range res.Plans {
-		if res.Plans[i].Fairness.Equal {
-			fair = append(fair, res.Plans[i].Plan)
+	for _, p := range unrestrictedAll(t, n, pool, elimination) {
+		if p.Fairness().Equal {
+			fair = append(fair, p)
 		}
 	}
 	referenceFair[key] = fair
@@ -154,6 +182,7 @@ func TestFairPlansHaveUniformWinnersRounds(t *testing.T) {
 						withByes = append(withByes, describe(p))
 					}
 				}
+				slices.Sort(withByes)
 				want := waiting[fmt.Sprintf("%d|%v|%s", n, pool.caps, elimination)]
 				if !slices.Equal(withByes, want) {
 					t.Fatalf("%d/%s %s: fair plans with byes %v, want %v", n, pool.name, elimination, withByes, want)
@@ -350,13 +379,229 @@ func TestShapeBestAndOrder(t *testing.T) {
 		t.Fatalf("7/3–4 double: %d shapes, head ×%v %s", len(double), double[0].Fairness.Spread, describe(double[0].Plan))
 	}
 
-	// The list order, both families together: single before double, exactly
-	// fair first, the spread to two decimals, then matches.
+	// The list order, both families together: exactly fair first, the spread
+	// to two decimals, then matches.
 	both := EnumerateFiltered(8, pool24(), PlanFilter{Grouped: true}, 0).Plans
 	for i := 1; i < len(both); i++ {
 		if !listKeyLess(&both[i-1], &both[i]) {
 			t.Fatalf("grouped list out of order at %d:\n%s\n%s", i, describe(both[i-1].Plan), describe(both[i].Plan))
 		}
+	}
+}
+
+// TestListIsFairnessFirst: both lists order by fairness across the families.
+// At an awkward count the list leads with the closest double-elimination
+// plan, before any single-elimination one; where everything is fair the
+// families meet by number of matches; and the complete list's cap keeps the
+// fairest plans whatever their family.
+func TestListIsFairnessFirst(t *testing.T) {
+	for _, grouped := range []bool{true, false} {
+		res := EnumerateFiltered(7, pool34(), PlanFilter{Grouped: grouped}, 0)
+		for i := 1; i < len(res.Plans); i++ {
+			if !listKeyLess(&res.Plans[i-1], &res.Plans[i]) {
+				t.Fatalf("7/3–4 grouped=%v out of fairness order at %d:\n%s\n%s",
+					grouped, i, describe(res.Plans[i-1].Plan), describe(res.Plans[i].Plan))
+			}
+		}
+		head := res.Plans[0]
+		if head.Plan.Elimination != EliminationDouble || head.Shape.Tables != 7 || math.Abs(head.Fairness.Spread-1.037) > 0.002 {
+			t.Fatalf("7/3–4 grouped=%v must lead with the closest plan, a 7-match double one: %s ×%v",
+				grouped, describe(head.Plan), head.Fairness.Spread)
+		}
+		if grouped && describe(head.Plan) != "[winners1 p2:4,3][winners2 p1:4][losers1 p2:3,3][losers2 p3:4][final1 p1:4]" {
+			t.Fatalf("7/3–4 grouped must lead with the classic 7-match plan: %s", describe(head.Plan))
+		}
+		// Every plan before the first single-elimination one is a short double
+		// one, and that first single plan is the best single shape.
+		for _, en := range res.Plans[1:] {
+			if en.Plan.Elimination == EliminationSingle {
+				if en.Fairness.Equal || math.Abs(en.Fairness.Spread-4.0/3) > 1e-9 {
+					t.Fatalf("7/3–4 grouped=%v: the first single-elimination plan must be the best single one: %s ×%v",
+						grouped, describe(en.Plan), en.Fairness.Spread)
+				}
+				break
+			}
+			if en.Shape.Tables > 12 {
+				t.Fatalf("7/3–4 grouped=%v: a long double plan ranks before the compact single ones: %s", grouped, describe(en.Plan))
+			}
+		}
+	}
+	// The cap keeps the fairest head: three double-elimination plans.
+	full := EnumerateFiltered(7, pool34(), PlanFilter{}, 0)
+	capped := EnumerateFiltered(7, pool34(), PlanFilter{}, 3)
+	if len(capped.Plans) != 3 || !capped.Truncated {
+		t.Fatalf("7/3–4: cap of 3 must cut the list, got %d truncated=%v", len(capped.Plans), capped.Truncated)
+	}
+	for i, en := range capped.Plans {
+		if en.Plan.Elimination != EliminationDouble || en.signature() != full.Plans[i].signature() {
+			t.Fatalf("7/3–4: the capped list must be the fairest head: %s", describe(en.Plan))
+		}
+	}
+
+	// 8 players on 3–4 seats: every plan is exactly fair, so the families
+	// meet by number of matches — the 5-match double shape follows the
+	// 5-match single one.
+	res := EnumerateFiltered(8, pool34(), PlanFilter{Grouped: true}, 0)
+	singles5, doubles5 := -1, -1
+	for i, en := range res.Plans {
+		switch {
+		case en.Plan.Elimination == EliminationSingle && en.Shape.Tables == 5:
+			singles5 = i
+		case en.Plan.Elimination == EliminationDouble && en.Shape.Tables == 5:
+			doubles5 = i
+		}
+	}
+	if singles5 < 0 || doubles5 != singles5+1 {
+		t.Fatalf("8/3–4: the 5-match double shape must follow the 5-match single one, got %d and %d", singles5, doubles5)
+	}
+}
+
+// everyPlan is a cap no count reaches: the complete list whole.
+const everyPlan = 1 << 30
+
+// TestCompleteListIsTheFairestHead: at a clean count the complete list is
+// made of pass 1's plans once they hold the cap's worth of exactly fair
+// ones — and that is exactly the head a whole enumeration sorted by
+// fairness gives, since every exactly fair plan is among pass 1's.
+func TestCompleteListIsTheFairestHead(t *testing.T) {
+	// 8 players on 2–4 seats: 4,905 exactly fair double plans alone, far
+	// past the cap — the whole space is 25,328 plans.
+	complete := EnumerateFiltered(8, pool24(), PlanFilter{Eliminations: []string{EliminationDouble}}, DefaultPlanCap)
+	if len(complete.Plans) != DefaultPlanCap || !complete.Truncated {
+		t.Fatalf("8/2–4 double: the complete list must fill the cap and say so, got %d truncated=%v", len(complete.Plans), complete.Truncated)
+	}
+	for i, en := range complete.Plans {
+		if !en.Fairness.Equal {
+			t.Fatalf("8/2–4 double: a list of thousands of exactly fair plans must not list an unfair one at %d: %s ×%v",
+				i, describe(en.Plan), en.Fairness.Spread)
+		}
+	}
+	// The mirror, which the round-deepened search of ADR-26 never reached
+	// under a cap, is listed.
+	if entryDescribed(complete.Plans, "[winners1 p2:4,4][winners2 p2:4][losers1 p2:4][losers2 p2:4][final1 p1:4]") == nil {
+		t.Fatalf("8/2–4 double: the complete list must keep the mirror")
+	}
+	// The whole space sorted by fairness gives the same head.
+	var head []Entry
+	for _, p := range unrestrictedAll(t, 8, pool24(), EliminationDouble) {
+		head = append(head, Entry{Plan: p, Shape: shapeOf(p), Fairness: p.Fairness(), sig: planSignature(p)})
+	}
+	head = sortByListOrder(head)[:DefaultPlanCap]
+	for i := range head {
+		if head[i].signature() != complete.Plans[i].signature() {
+			t.Fatalf("8/2–4 double: the complete list must be the fairest head of the whole space, at %d:\n%s\n%s",
+				i, describe(complete.Plans[i].Plan), describe(head[i].Plan))
+		}
+	}
+}
+
+// TestDominantSizeFilter: the «Преобладающий размер стола» chips filter the
+// complete list before its cap, compose with the family chips, and leave
+// the facets — and the grouped list — untouched.
+func TestDominantSizeFilter(t *testing.T) {
+	every := EnumerateFiltered(6, pool24(), PlanFilter{}, everyPlan)
+	bySize := map[int]int{}
+	for _, en := range every.Plans {
+		bySize[en.Shape.DominantSize]++
+	}
+	if len(bySize) < 2 || every.Truncated {
+		t.Fatalf("6/2–4 must list whole and with several dominant sizes: %v truncated=%v", bySize, every.Truncated)
+	}
+	for size := range bySize {
+		res := EnumerateFiltered(6, pool24(), PlanFilter{DominantSizes: []int{size}}, everyPlan)
+		if len(res.Plans) != bySize[size] {
+			t.Fatalf("dominant size %d: %d plans, want %d", size, len(res.Plans), bySize[size])
+		}
+		for _, en := range res.Plans {
+			if en.Shape.DominantSize != size {
+				t.Fatalf("dominant-size filter leaked %d: %s", en.Shape.DominantSize, describe(en.Plan))
+			}
+		}
+		if !slices.Equal(res.Facets.TableSizes, every.Facets.TableSizes) {
+			t.Fatalf("facets must offer every size whatever the filter: %v vs %v", res.Facets.TableSizes, every.Facets.TableSizes)
+		}
+		// The cap counts within the selection.
+		one := EnumerateFiltered(6, pool24(), PlanFilter{DominantSizes: []int{size}}, 1)
+		if len(one.Plans) != 1 || !one.Truncated {
+			t.Fatalf("dominant size %d: cap of 1 must cut the selection", size)
+		}
+	}
+	// Several sizes at once, beside the family chips.
+	sizes := map[int]bool{2: true, 3: true}
+	sized := EnumerateFiltered(6, pool24(), PlanFilter{Eliminations: []string{EliminationSingle}}, everyPlan)
+	want := 0
+	for _, en := range sized.Plans {
+		if sizes[en.Shape.DominantSize] {
+			want++
+		}
+	}
+	res := EnumerateFiltered(6, pool24(), PlanFilter{DominantSizes: []int{2, 3}, Eliminations: []string{EliminationSingle}}, everyPlan)
+	if want == 0 || len(res.Plans) != want {
+		t.Fatalf("sizes 2 and 3 over the single family: %d plans, want %d", len(res.Plans), want)
+	}
+	for _, en := range res.Plans {
+		if en.Plan.Elimination != EliminationSingle || !sizes[en.Shape.DominantSize] {
+			t.Fatalf("the filters leaked: %s", describe(en.Plan))
+		}
+	}
+	// No plan of a size: an empty list with the facets still there.
+	none := EnumerateFiltered(6, pool24(), PlanFilter{DominantSizes: []int{99}}, 0)
+	if len(none.Plans) != 0 || !slices.Equal(none.Facets.TableSizes, every.Facets.TableSizes) {
+		t.Fatalf("an impossible size must empty the list and keep the facets: %d plans, %v", len(none.Plans), none.Facets.TableSizes)
+	}
+}
+
+func containsAll(sup, sub []int) bool {
+	for _, v := range sub {
+		if !slices.Contains(sup, v) {
+			return false
+		}
+	}
+	return true
+}
+
+// TestCompleteFacetsIgnoreFilters: in the complete list the three facets
+// added by ADR-44 describe every enumerated plan, like the older ones. A
+// search that ran whole gives the same facets whatever the display filters
+// kept; a cap that ends the search early narrows them to what was explored,
+// never to what is listed.
+func TestCompleteFacetsIgnoreFilters(t *testing.T) {
+	every := EnumerateFiltered(8, pool34(), PlanFilter{}, everyPlan)
+	if every.Truncated {
+		t.Fatal("8/3–4 must enumerate whole")
+	}
+	sameFacets := func(res Result) bool {
+		return slices.Equal(res.Facets.FairEliminations, every.Facets.FairEliminations) &&
+			slices.Equal(res.Facets.TableSizes, every.Facets.TableSizes) &&
+			slices.Equal(res.Facets.MatchCounts, every.Facets.MatchCounts)
+	}
+	for _, filter := range []PlanFilter{
+		{Byes: ByesWithout},
+		{DominantSizes: []int{3}},
+		{FirstShapes: []string{"4+3"}},
+	} {
+		res := EnumerateFiltered(8, pool34(), filter, 0)
+		if len(res.Plans) == 0 {
+			t.Fatalf("%+v: the filter must keep plans", filter)
+		}
+		if !sameFacets(res) {
+			t.Fatalf("%+v: facets must ignore the display filters:\n%+v\n%+v", filter, res.Facets, every.Facets)
+		}
+	}
+	// A cap of 3 is settled by pass 1 alone, so the facets describe pass 1's
+	// plans — more than the three listed, a part of the whole space.
+	capped := EnumerateFiltered(8, pool34(), PlanFilter{}, 3)
+	if len(capped.Plans) != 3 || !capped.Truncated {
+		t.Fatalf("a cap of 3 must list three plans, got %d truncated=%v", len(capped.Plans), capped.Truncated)
+	}
+	listed := map[int]bool{}
+	for _, en := range capped.Plans {
+		listed[en.Shape.Tables] = true
+	}
+	if !containsAll(every.Facets.MatchCounts, capped.Facets.MatchCounts) ||
+		!containsAll(every.Facets.TableSizes, capped.Facets.TableSizes) ||
+		len(capped.Facets.MatchCounts) <= len(listed) {
+		t.Fatalf("the facets must cover more than the listed plans and nothing outside the space: %+v, listed %v", capped.Facets, listed)
 	}
 }
 
@@ -497,7 +742,7 @@ func TestRelaxedMerge(t *testing.T) {
 		t.Fatalf("the hand-built mirror is the same plan and must be offered: %s", describe(mirror8()))
 	}
 	if entryDescribed(Enumerate(8, pool24(), EliminationDouble, 0).Plans, mirror) == nil {
-		t.Fatal("the legacy list must keep the mirror")
+		t.Fatal("the complete list must keep the mirror")
 	}
 	// At 6 players the short `3+3 → 1 | 4 → 1 | final 3 → 1`.
 	if entryDescribed(grouped(6, pool24(), EliminationDouble).Plans, "[winners1 p1:3,3][losers1 p1:4][final1 p1:3]") == nil {
@@ -591,7 +836,7 @@ func TestGroupedFacets(t *testing.T) {
 // its shape's best; the display filters and the cap do not apply to the
 // grouped list.
 func TestGroupedListOnePerShape(t *testing.T) {
-	filter := PlanFilter{Grouped: true, Eliminations: []string{EliminationSingle}, Byes: ByesWithout, RoundCounts: []int{99}, FirstShapes: []string{"9+9"}}
+	filter := PlanFilter{Grouped: true, Eliminations: []string{EliminationSingle}, Byes: ByesWithout, RoundCounts: []int{99}, FirstShapes: []string{"9+9"}, DominantSizes: []int{99}}
 	res := EnumerateFiltered(8, pool24(), filter, 1)
 	if len(res.Plans) < 2 || res.Truncated {
 		t.Fatalf("display filters and the cap must not apply to the grouped list: %d shapes truncated=%v", len(res.Plans), res.Truncated)
@@ -615,7 +860,7 @@ func TestGroupedListOnePerShape(t *testing.T) {
 }
 
 // TestOffersPlanBehindTheGroupedList: a plan of the grouped list is offered
-// from either pass, and a plan only the legacy list offers still starts.
+// from either pass, and a plan only the complete list offers still starts.
 func TestOffersPlanBehindTheGroupedList(t *testing.T) {
 	for _, tc := range []struct {
 		n    int
@@ -634,21 +879,21 @@ func TestOffersPlanBehindTheGroupedList(t *testing.T) {
 		}
 	}
 	// A bye-carrying plan of a clean count is not among pass 1's candidates;
-	// the legacy search offers it.
-	legacy := Enumerate(6, pool24(), EliminationSingle, 0)
+	// the complete list offers it through pass 2, and it still starts.
+	complete := Enumerate(6, pool24(), EliminationSingle, 0)
 	def := grouped(6, pool24(), EliminationSingle)
 	var withByes *Entry
-	for i := range legacy.Plans {
-		if legacy.Plans[i].Fairness.Byes > 0 && entryDescribed(def.Plans, describe(legacy.Plans[i].Plan)) == nil {
-			withByes = &legacy.Plans[i]
+	for i := range complete.Plans {
+		if complete.Plans[i].Fairness.Byes > 0 && entryDescribed(def.Plans, describe(complete.Plans[i].Plan)) == nil {
+			withByes = &complete.Plans[i]
 			break
 		}
 	}
 	if withByes == nil {
-		t.Fatal("6/2–4 single: the legacy list must keep a bye-carrying plan the default list drops")
+		t.Fatal("6/2–4 single: the complete list must keep a bye-carrying plan the default list drops")
 	}
 	if !OffersPlan(6, pool24(), EliminationSingle, withByes.Plan) {
-		t.Fatalf("a plan only the legacy list offers must still start: %s", describe(withByes.Plan))
+		t.Fatalf("a plan only the complete list offers must still start: %s", describe(withByes.Plan))
 	}
 
 	// Forged plans never do, from any pass.

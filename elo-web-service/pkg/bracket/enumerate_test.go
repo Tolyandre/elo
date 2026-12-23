@@ -492,7 +492,7 @@ func TestOrderingAndCap(t *testing.T) {
 	if full.Truncated {
 		t.Fatalf("8/{2,3,4} single must fit the default cap")
 	}
-	// The legacy list ranks by the ADR-44 key: exactly fair first, then the
+	// The complete list ranks by the ADR-44 key: exactly fair first, then the
 	// spread, then matches — no longer by compactness.
 	for i := 1; i < len(full.Plans); i++ {
 		if !listKeyLess(&full.Plans[i-1], &full.Plans[i]) {
@@ -855,6 +855,27 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	for _, p := range plansOf(with) {
 		if !planHasByes(p) {
 			t.Fatalf("byes filter leaked a plan without byes")
+		}
+	}
+
+	// Dominant-size filter keeps the plans listed under a table size — the
+	// chip's own — while the facets still offer every size, so the chip that
+	// releases it stays.
+	if len(both.Facets.TableSizes) != 2 {
+		t.Fatalf("8/{{2,3}} must offer both table sizes: %v", both.Facets.TableSizes)
+	}
+	for _, size := range both.Facets.TableSizes {
+		sized := EnumerateFiltered(8, pool, PlanFilter{DominantSizes: []int{size}}, 0)
+		if len(sized.Plans) == 0 {
+			t.Fatalf("8/{{2,3}} must have plans of dominant size %d", size)
+		}
+		for _, en := range sized.Plans {
+			if en.Shape.DominantSize != size {
+				t.Fatalf("dominant-size filter leaked %d: %s", en.Shape.DominantSize, describe(en.Plan))
+			}
+		}
+		if !slices.Equal(sized.Facets.TableSizes, both.Facets.TableSizes) {
+			t.Fatalf("facets must ignore the display filters: %v", sized.Facets.TableSizes)
 		}
 	}
 }

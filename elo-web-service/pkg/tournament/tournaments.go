@@ -309,8 +309,8 @@ func (s *TournamentService) ChangeRegistration(ctx context.Context, tid, playerI
 // meaningful in registration; the start action validates the organizer's pick
 // against a fresh run of the same enumeration. The filter carries the shape
 // picker's selection: the families to explore (empty = both), the list —
-// grouped, one fairness-ranked plan per shape by default, or the legacy list
-// of every plan with the display filters applied before the cap.
+// grouped, one fairness-ranked plan per shape by default, or the complete
+// list of every plan with the display filters applied before the cap.
 func (s *TournamentService) ListBracketPlans(ctx context.Context, tid id.ID, filter bracket.PlanFilter) (bracket.Result, error) {
 	t, err := s.Queries.GetTournament(ctx, tid)
 	if err != nil {

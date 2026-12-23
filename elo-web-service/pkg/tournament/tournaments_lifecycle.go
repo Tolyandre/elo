@@ -70,7 +70,7 @@ func (s *TournamentService) StartTournament(ctx context.Context, tid id.ID, plan
 
 		// The submitted plan must be one the server would have offered — no
 		// hand-forged structures (ADR-26). The default list keeps one plan per
-		// shape and the legacy list's cap applies after its display filters,
+		// shape and the complete list's cap applies after its display filters,
 		// so an offered plan can be missing from any response; OffersPlan
 		// searches the same passes as the lists instead of a capped prefix.
 		if !bracket.OffersPlan(len(participants), poolCaps(pool), plan.Elimination, plan) {
