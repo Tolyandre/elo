@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -497,6 +498,7 @@ func entryToAPI(e bracket.Entry) BracketPlanEntry {
 		Fairness: BracketPlanFairness{
 			Equal:           e.Fairness.Equal,
 			Spread:          float32(e.Fairness.Spread),
+			Odds:            seatOdds(e.Fairness.Odds),
 			Byes:            e.Fairness.Byes,
 			FixedWin:        e.Fairness.FixedWin,
 			TableTypes:      e.Fairness.TableTypes,
@@ -506,6 +508,16 @@ func entryToAPI(e bracket.Entry) BracketPlanEntry {
 			HasRematches:    e.Fairness.HasRematches,
 		},
 	}
+}
+
+// seatOdds puts a plan's per-seat title odds on the wire at six decimals —
+// exact enough for the percentage the client shows, free of float noise.
+func seatOdds(odds []float64) []float32 {
+	out := make([]float32, len(odds))
+	for i, o := range odds {
+		out[i] = float32(math.Round(o*1e6) / 1e6)
+	}
+	return out
 }
 
 func planToAPI(p bracket.Plan) TournamentPlan {

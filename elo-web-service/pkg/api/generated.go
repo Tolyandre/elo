@@ -1618,6 +1618,9 @@ type BracketPlanFairness struct {
 	// HasRematches Some slot seats two or more players from the same previous-round slot — tablemates who play together again right away.
 	HasRematches bool `json:"has_rematches"`
 
+	// Odds n · title odds of every starting seat, in plan order: the first round's seats slot by slot, then each bye. A seat's champion chance is its value over the participant count (the values sum to the count), and the seats of one slot share a value. `spread` is the largest of these over the smallest.
+	Odds []float32 `json:"odds"`
+
 	// Spread Max seat odds / min seat odds: ×1.00 is fair, ×2 means some seats have twice the champion chance of others. Exactly 1 when `equal`.
 	Spread float32 `json:"spread"`
 

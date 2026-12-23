@@ -136,15 +136,14 @@ func signatures(plans []Plan) []string {
 
 // TestFairPlansHaveUniformWinnersRounds is the lemma the directed search
 // rests on: a plan is exactly fair only if every winners round seats tables
-// of one size and leaves nobody out. Checked on every fair plan of the
-// unrestricted search — with the one exception the relaxed merge added.
+// of one size and leaves nobody out — no bye at all. Checked on every fair
+// plan of the unrestricted search.
 //
-// ADR-44 measured no fair plan with a bye, but that was before the merge
-// stopped waiting for an exhausted winners bracket. A single first table
-// advancing all but one leaves a lone drop who waits into a grand final
-// seating the whole field — everyone reaches the final for certain, so every
-// seat keeps 1/n. Those shapes (3–4 players, double elimination) are exactly
-// fair with byes; pass 1 admits them and nothing else short.
+// ADR-44 measured it so. The relaxed merge then broke it: a single first
+// table advancing all but one dropped a lone player into a grand final
+// seating the whole field, where everyone arrived for certain and every seat
+// kept 1/n, byes included. Those shapes decided nothing and are barred now
+// (TestGrandFinalEliminatesFirst), and the lemma holds as measured.
 func TestFairPlansHaveUniformWinnersRounds(t *testing.T) {
 	fairSingle := map[int]int{5: 0, 6: 8, 7: 0, 8: 19, 9: 10} // ADR-44's table
 	for _, pool := range adrPools {
@@ -153,39 +152,12 @@ func TestFairPlansHaveUniformWinnersRounds(t *testing.T) {
 				fair := fairOfUnrestricted(t, n, pool.caps, elimination)
 				for _, p := range fair {
 					if !hasPassOneWinnersRounds(p) {
-						t.Fatalf("%d/%s %s: an exactly fair plan outside pass 1's restriction: %s", n, pool.name, elimination, describe(p))
-					}
-					if n >= 5 && planHasByes(p) {
-						t.Fatalf("%d/%s %s: from 5 players on, a bye is never exactly fair: %s", n, pool.name, elimination, describe(p))
+						t.Fatalf("%d/%s %s: an exactly fair plan outside pass 1's restriction — a bye, or winners rounds of mixed sizes: %s",
+							n, pool.name, elimination, describe(p))
 					}
 				}
 				if pool.name == "2–4" && elimination == EliminationSingle && n >= 5 && len(fair) != fairSingle[n] {
 					t.Fatalf("%d/2–4 single: %d exactly fair plans, ADR-44 counted %d", n, len(fair), fairSingle[n])
-				}
-			}
-		}
-	}
-	// The waiting-drop shapes themselves — and only they — are the fair plans
-	// with byes.
-	waiting := map[string][]string{
-		"3|[{2 4}]|double": {"[winners1 p1:2][final1 p1:3]"},
-		"4|[{2 4}]|double": {"[winners1 p1:2][final1 p1:4]", "[winners1 p2:3][final1 p1:4]"},
-		"4|[{3 4}]|double": {"[winners1 p2:3][final1 p1:4]"},
-		"3|[{2 3}]|double": {"[winners1 p1:2][final1 p1:3]"},
-	}
-	for _, pool := range adrPools {
-		for _, n := range []int{3, 4} {
-			for _, elimination := range adrFamilies {
-				var withByes []string
-				for _, p := range fairOfUnrestricted(t, n, pool.caps, elimination) {
-					if planHasByes(p) {
-						withByes = append(withByes, describe(p))
-					}
-				}
-				slices.Sort(withByes)
-				want := waiting[fmt.Sprintf("%d|%v|%s", n, pool.caps, elimination)]
-				if !slices.Equal(withByes, want) {
-					t.Fatalf("%d/%s %s: fair plans with byes %v, want %v", n, pool.name, elimination, withByes, want)
 				}
 			}
 		}

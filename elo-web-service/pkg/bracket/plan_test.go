@@ -160,6 +160,23 @@ func TestValidateRejectsBrokenStructures(t *testing.T) {
 			trnd(TrackWinners, 3, 2, tslot(srcSeat(1, 1), srcSeat(1, 2), byeSeat())),
 			trnd(TrackFinal, 1, 1, tslot(srcSeat(2, 1), srcSeat(2, 2))),
 		}},
+		// A WB drop may not skip the losers bracket into a grand final seating
+		// the whole field: nobody would be out before the final, and the round
+		// that dropped him would have decided nothing.
+		"lone drop skips the losers bracket into a final seating everyone": {Elimination: EliminationDouble, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 3, tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat())),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(0, 1), srcSeat(0, 2), srcSeat(0, 3), srcSeat(0, 4))),
+		}},
+		"lone drop skips the losers bracket into a final with byes": {Elimination: EliminationDouble, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 2, tslot(drawSeat(), drawSeat(), drawSeat())),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(0, 1), srcSeat(0, 2), srcSeat(0, 3), byeSeat())),
+		}},
+		// The two-player rematch is the same shape: both players met again in
+		// the final, and the winners round had eliminated nobody.
+		"the two-player rematch": {Elimination: EliminationDouble, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 1, tslot(drawSeat(), drawSeat())),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(0, 1), srcSeat(0, 2))),
+		}},
 	}
 	for name, p := range cases {
 		if err := p.Validate(); err == nil {

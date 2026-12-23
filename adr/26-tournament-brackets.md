@@ -257,9 +257,16 @@ LB pool seats exactly), or — once both tracks are exhausted — merge into
 the `'final'` track and seat it at **one grand-final table**. The merge is
 the traditional grand final and is offered only when the WB is finished (its
 survivors can no longer form a valid round alone) **and** the LB is down to
-its winner set: every LB pool member has won at least one LB round, or the
-pool is a single player (the LB winner by waiting — the n=2 rematch, where
-no LB round can exist). *(Relaxed by ADR-44: the merge is now offered as
+its winner set: every LB pool member has won at least one LB round. *(The
+rule first read "…or the pool is a single player — the LB winner by waiting,
+the n=2 rematch, where no LB round can exist". Meant for two players, it
+also fired at any count where exactly one player had dropped:
+`Верх 1: 4 → 3 · Финал: 4 → 1` at 4 players on 4–7 seats seated the whole
+field in a final nobody had been eliminated from, so the round that dropped
+a player decided nothing. Since ADR-44's second amendment a lone unplayed
+drop is not resolved — a round must eliminate. The n=2 rematch went with
+it: it was the same shape, both players meeting again in a final nobody had
+left, so two players have no double-elimination plan.)* *(Relaxed by ADR-44: the merge is now offered as
 soon as the LB is resolved and the merged field fits one pool table,
 whether or not the WB could seat another round.)* An unplayed WB drop never skips the losers bracket
 into the grand final: if the LB could never seat its drops, the branch

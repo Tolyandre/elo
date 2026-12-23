@@ -143,9 +143,10 @@ func (p Plan) CanonicalJSON() string {
 //   - source seats reference strictly earlier slots with a place within the
 //     source slot's seat count; a source place feeds at most one seat in the
 //     whole plan, and a dropped place (beyond advance) may only be seated by
-//     the losers track — except the lone drop of a plan without losers
-//     rounds, the LB winner by waiting, who takes the second grand-final
-//     seat;
+//     the losers track. A lone drop waiting into the grand final would rejoin
+//     every other player there, and the round that dropped him would have
+//     eliminated nobody — a field of two included, which is why two players
+//     have no double elimination;
 //   - the last round is the grand final: final track, single slot, advance 1.
 func (p Plan) Validate() error {
 	if p.Elimination != EliminationSingle && p.Elimination != EliminationDouble {
@@ -170,7 +171,6 @@ func (p Plan) Validate() error {
 	}
 	prev := map[string]*prevRound{}
 	used := make(map[[2]int]bool, 64)
-	finalDrops := 0 // dropped places seated in the final track (see below)
 
 	for ri, r := range p.Rounds {
 		order, ok := trackOrder[r.Track]
@@ -240,21 +240,12 @@ func (p Plan) Validate() error {
 							ErrInvalidPlan, seat.SourcePlace, slot)
 					}
 					// A place beyond advance is a drop: only the losers track
-					// may seat drops. The one exception is a double-
-					// elimination plan without losers rounds, where the lone
-					// unplayed drop is the LB winner by waiting (the n=2
-					// rematch) and takes his second grand-final seat.
-					if seat.SourcePlace > advances[slot] {
-						switch {
-						case r.Track == TrackLosers:
-							// the drop's second chance
-						case r.Track == TrackFinal && p.Elimination == EliminationDouble &&
-							trackLen[TrackLosers] == 0 && finalDrops == 0:
-							finalDrops++
-						default:
-							return fmt.Errorf("%w: dropped place %d of slot %d seated outside the losers track",
-								ErrInvalidPlan, seat.SourcePlace, slot)
-						}
+					// may seat drops. One that waited into the grand final would
+					// rejoin every other player there, and the round that dropped
+					// him would have eliminated nobody.
+					if seat.SourcePlace > advances[slot] && r.Track != TrackLosers {
+						return fmt.Errorf("%w: dropped place %d of slot %d seated outside the losers track",
+							ErrInvalidPlan, seat.SourcePlace, slot)
 					}
 					key := [2]int{slot, seat.SourcePlace}
 					if used[key] {

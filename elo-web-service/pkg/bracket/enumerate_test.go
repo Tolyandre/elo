@@ -533,25 +533,29 @@ func TestEnumeratorDeterministic(t *testing.T) {
 	}
 }
 
-func TestDouble2RematchFinal(t *testing.T) {
-	// n=2 double: WB round of 2, the loser drops, merge seats both again —
-	// the lone drop is the LB winner by waiting (no LB round can exist).
-	res := Enumerate(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble, 0)
-	if len(res.Plans) != 1 {
-		t.Fatalf("2/{{2}} double must have exactly 1 plan, got %d", len(res.Plans))
-	}
-	p := res.Plans[0].Plan
-	if len(p.Rounds) != 2 ||
-		p.Rounds[0].Track != TrackWinners || p.Rounds[0].Slots[0].SeatCount != 2 ||
-		p.Rounds[1].Track != TrackFinal || p.Rounds[1].Slots[0].SeatCount != 2 {
-		t.Fatalf("unexpected 2-player double plan: %s", describe(p))
-	}
-	// The final seats the WB winner (place 1) and the dropped loser (place 2).
-	zero := 0
-	seats := p.Rounds[1].Slots[0].Seats
-	if !sameSeat(seats[0], PlanSeat{Kind: SeatSource, SourceSlot: &zero, SourcePlace: 1}) ||
-		!sameSeat(seats[1], PlanSeat{Kind: SeatSource, SourceSlot: &zero, SourcePlace: 2}) {
-		t.Fatalf("final seats must be place 1 + place 2 of the WB round: %+v", seats)
+// TestDouble2HasNoPlan: two players have no double-elimination plan. Its
+// only shape was the rematch — a winners round of two whose loser "dropped"
+// straight into a final seating both players again — a first round that
+// eliminated nobody (TestGrandFinalEliminatesFirst). A field of two cannot
+// seat a losers table, so no other shape exists either.
+func TestDouble2HasNoPlan(t *testing.T) {
+	for _, pool := range [][]GameCapacity{{{Min: 2, Max: 2}}, {{Min: 2, Max: 4}}} {
+		res := Enumerate(2, pool, EliminationDouble, 0)
+		if len(res.Plans) != 0 || len(res.Facets.Eliminations) != 0 || res.Truncated {
+			t.Fatalf("2/%v double must have no plan, got %d (facets %v, truncated %v)",
+				pool, len(res.Plans), res.Facets.Eliminations, res.Truncated)
+		}
+		rematch := Plan{Elimination: EliminationDouble, Rounds: []PlanRound{
+			trnd(TrackWinners, 1, 1, tslot(drawSeat(), drawSeat())),
+			trnd(TrackFinal, 1, 1, tslot(srcSeat(0, 1), srcSeat(0, 2))),
+		}}
+		if OffersPlan(2, pool, EliminationDouble, rematch) {
+			t.Fatalf("2/%v: the rematch must not be offered", pool)
+		}
+		// Single elimination keeps its one final.
+		if res := Enumerate(2, pool, EliminationSingle, 0); len(res.Plans) != 1 {
+			t.Fatalf("2/%v single must have exactly 1 plan, got %d", pool, len(res.Plans))
+		}
 	}
 }
 
@@ -577,9 +581,8 @@ func doubleElimPools() []struct {
 // ADR-26 on every enumerated plan: a WB drop (a place beyond the source
 // slot's advance) can reach the grand final only through the losers track —
 // the final seats WB finalists (places within the source slot's advance) and
-// LB winners. The lone exception is a plan without losers rounds at all,
-// where a single WB drop is the LB winner by waiting (no LB round can exist;
-// the n=2/n=3 rematch shapes).
+// LB winners. No plan is without losers rounds: a lone drop waiting into the
+// final is barred (TestGrandFinalEliminatesFirst).
 func TestDoubleTraditionalFlow(t *testing.T) {
 	for _, tc := range doubleElimPools() {
 		res := Enumerate(tc.n, tc.pool, EliminationDouble, 0)
@@ -628,9 +631,9 @@ func TestDoubleTraditionalFlow(t *testing.T) {
 						case TrackLosers:
 							lbIntoFinal = true
 						case TrackWinners:
-							// WB finalists only; a dropped place in the
+							// WB finalists only: a dropped place in the
 							// final means the player skipped the LB.
-							if seat.SourcePlace > advanceOf[*seat.SourceSlot] && hasLosers {
+							if seat.SourcePlace > advanceOf[*seat.SourceSlot] {
 								t.Fatalf("%d/%v: WB drop %d of slot %d skips the losers track into the final: %s",
 									tc.n, tc.pool, seat.SourcePlace, *seat.SourceSlot, describe(p))
 							}
@@ -645,6 +648,57 @@ func TestDoubleTraditionalFlow(t *testing.T) {
 					tc.n, tc.pool, describe(p))
 			}
 		}
+	}
+}
+
+// TestGrandFinalEliminatesFirst pins the rule that bars the waiting drop: a
+// plan's grand final may not seat the whole field. Every enumerated plan ran
+// a losers round — somebody is out before the final, so no round merely
+// splits the field for a final everybody reaches.
+//
+// The regression is 4 players on 4–7 seats: `Верх 1: 4 → 3 · Финал: 4 → 1`
+// read as one player eliminated while all four went to the final. A field of
+// two cannot seat a losers table either, so it has no double elimination at
+// all (TestDouble2HasNoPlan).
+func TestGrandFinalEliminatesFirst(t *testing.T) {
+	for _, pool := range adrPools {
+		for n := 3; n <= 8; n++ {
+			for _, p := range plansOf(Enumerate(n, pool.caps, EliminationDouble, everyPlan)) {
+				hasLosers, players := false, 0
+				for _, r := range p.Rounds {
+					hasLosers = hasLosers || r.Track == TrackLosers
+					for _, s := range r.Slots {
+						for _, seat := range s.Seats {
+							if seat.Kind == SeatDraw || seat.Kind == SeatBye {
+								players++
+							}
+						}
+					}
+				}
+				final := p.Rounds[len(p.Rounds)-1]
+				if !hasLosers || final.Slots[0].SeatCount >= players {
+					t.Fatalf("%d/%s: the grand final seats the whole field — nobody was eliminated before it: %s",
+						n, pool.name, describe(p))
+				}
+			}
+		}
+	}
+	// 4 players on 4–7 seats: no losers table can be seated, so double
+	// elimination does not exist — it used to offer `4 → 3 · final 4 → 1`.
+	wide := []GameCapacity{{Min: 4, Max: 7}}
+	if res := Enumerate(4, wide, EliminationDouble, 0); len(res.Plans) != 0 {
+		t.Fatalf("4/4–7 double must have no plan, got %s", describe(res.Plans[0].Plan))
+	}
+	if res := Enumerate(4, wide, EliminationSingle, 0); len(res.Plans) == 0 {
+		t.Fatal("4/4–7 single must have plans")
+	}
+	// A stored waiting-drop plan no longer starts.
+	forged := Plan{Elimination: EliminationDouble, Rounds: []PlanRound{
+		trnd(TrackWinners, 1, 3, tslot(drawSeat(), drawSeat(), drawSeat(), drawSeat())),
+		trnd(TrackFinal, 1, 1, tslot(srcSeat(0, 1), srcSeat(0, 2), srcSeat(0, 3), srcSeat(0, 4))),
+	}}
+	if OffersPlan(4, wide, EliminationDouble, forged) {
+		t.Fatal("4/4–7: `4 → 3 · final 4 → 1` must not be offered")
 	}
 }
 
@@ -764,9 +818,8 @@ func TestOffersPlanBeyondUnfilteredHead(t *testing.T) {
 	if !OffersPlan(8, pool4(), EliminationSingle, Enumerate(8, pool4(), EliminationSingle, 1).Plans[0].Plan) {
 		t.Fatalf("the 8/{{4}} single flagship must be offered")
 	}
-	if !OffersPlan(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble,
-		Enumerate(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble, 1).Plans[0].Plan) {
-		t.Fatalf("the n=2 rematch plan must be offered")
+	if !OffersPlan(2, pool2(), EliminationSingle, Enumerate(2, pool2(), EliminationSingle, 1).Plans[0].Plan) {
+		t.Fatalf("the 2/{{2}} single final must be offered")
 	}
 }
 

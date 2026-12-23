@@ -286,6 +286,10 @@ TournamentBracketPlans:
       players (ADR-44): a plan is exactly fair when every seat's odds are the
       same, and its spread is the best-off seat's odds over the worst-off
       one's (×1.00 is fair).
+      In double elimination a dropped player re-enters through a losers
+      round: no plan seats the whole field in the grand final, so two
+      players — who cannot seat a losers table — have no double-elimination
+      plan.
       Both lists take the same order: exactly fair plans first, then by
       spread (rounded to two decimals) and number of matches — the family
       comes last, so the closest double-elimination plan of an awkward count
@@ -855,6 +859,17 @@ BracketPlanFairness:
       description: >-
         Max seat odds / min seat odds: ×1.00 is fair, ×2 means some seats
         have twice the champion chance of others. Exactly 1 when `equal`.
+    odds:
+      type: array
+      minItems: 2
+      items:
+        type: number
+      description: >-
+        n · title odds of every starting seat, in plan order: the first
+        round's seats slot by slot, then each bye. A seat's champion chance is
+        its value over the participant count (the values sum to the count),
+        and the seats of one slot share a value. `spread` is the largest of
+        these over the smallest.
     byes:
       type: integer
       minimum: 0
@@ -881,7 +896,7 @@ BracketPlanFairness:
       description: >-
         Some slot seats two or more players from the same previous-round
         slot — tablemates who play together again right away.
-  required: [equal, spread, byes, fixed_win, table_types, constant_advance, wins_min, wins_max, has_rematches]
+  required: [equal, spread, odds, byes, fixed_win, table_types, constant_advance, wins_min, wins_max, has_rematches]
 
 BracketPlanFacets:
   type: object

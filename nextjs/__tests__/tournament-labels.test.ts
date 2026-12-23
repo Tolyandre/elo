@@ -13,8 +13,10 @@ import {
     roundShapeLabel,
     roundTitle,
     roundsLabel,
+    seatOddsRows,
     seatSourceLabel,
     spreadLabel,
+    titleChanceLabel,
     tournamentStatusLabel,
 } from "../app/tournaments/labels";
 
@@ -161,9 +163,73 @@ describe("tournament labels", () => {
     it("badges an exactly fair plan and states the spread of an unfair one", () => {
         expect(fairnessLabel({ equal: true, spread: 1 })).toBe("равные шансы");
         // The double-elimination best at 5 players: 26/25, which the badge rounds to ×1,04.
-        expect(fairnessLabel({ equal: false, spread: 1.04 })).toBe("шансы до ×1,04");
-        expect(fairnessLabel({ equal: false, spread: 1.3333334 })).toBe("шансы до ×1,33");
-        expect(fairnessLabel({ equal: false, spread: 2 })).toBe("шансы до ×2");
+        expect(fairnessLabel({ equal: false, spread: 1.04 })).toBe("несправедливо до ×1,04");
+        expect(fairnessLabel({ equal: false, spread: 1.3333334 })).toBe("несправедливо до ×1,33");
+        expect(fairnessLabel({ equal: false, spread: 2 })).toBe("несправедливо до ×2");
+    });
+
+    it("reads a seat's title chance as a percentage with at most one decimal", () => {
+        // n · odds over the player count.
+        expect(titleChanceLabel(1.5, 6)).toBe("25%");
+        expect(titleChanceLabel(3, 6)).toBe("50%");
+        expect(titleChanceLabel(1, 3)).toBe("33,3%");
+        expect(titleChanceLabel(0.875, 7)).toBe("12,5%");
+        expect(titleChanceLabel(1, 7)).toBe("14,3%");
+    });
+
+    it("lists the odds by first-round table, then bye by bye, in the plan's order", () => {
+        // 8 players, 4+4 → 2 · final 4 → 1: every seat 1/8.
+        expect(seatOddsRows(singlePlan, [1, 1, 1, 1, 1, 1, 1, 1])).toEqual([
+            { key: "slot-0", label: "Стол 1 · 4 места", chance: "12,5%", shared: true },
+            { key: "slot-1", label: "Стол 2 · 4 места", chance: "12,5%", shared: true },
+        ]);
+        // 6 players, 4+2 → 1 · final 2 → 1 (×2): a 4-seat seat keeps 1/4, a
+        // 2-seat seat 1/2.
+        const six: TournamentPlan = {
+            elimination: "single",
+            rounds: [
+                {
+                    track: "winners", index: 1, advance: 1, slots: [
+                        { seat_count: 4, seats: [{ kind: "draw" }, { kind: "draw" }, { kind: "draw" }, { kind: "draw" }] },
+                        { seat_count: 2, seats: [{ kind: "draw" }, { kind: "draw" }] },
+                    ],
+                },
+                {
+                    track: "final", index: 1, advance: 1, slots: [
+                        { seat_count: 2, seats: [{ kind: "source", source_slot: 0, source_place: 1 }, { kind: "source", source_slot: 1, source_place: 1 }] },
+                    ],
+                },
+            ],
+        };
+        expect(seatOddsRows(six, [1.5, 1.5, 1.5, 1.5, 3, 3])).toEqual([
+            { key: "slot-0", label: "Стол 1 · 4 места", chance: "25%", shared: true },
+            { key: "slot-1", label: "Стол 2 · 2 места", chance: "50%", shared: true },
+        ]);
+        // 3 players: 2 → 1 with a bye, then the final. The bye comes after the
+        // first round's seats, where the plan lists it.
+        const withBye: TournamentPlan = {
+            elimination: "single",
+            rounds: [
+                { track: "winners", index: 1, advance: 1, slots: [{ seat_count: 2, seats: [{ kind: "draw" }, { kind: "draw" }] }] },
+                {
+                    track: "final", index: 1, advance: 1, slots: [
+                        { seat_count: 2, seats: [{ kind: "source", source_slot: 0, source_place: 1 }, { kind: "bye" }] },
+                    ],
+                },
+            ],
+        };
+        expect(seatOddsRows(withBye, [0.75, 0.75, 1.5])).toEqual([
+            { key: "slot-0", label: "Стол 1 · 2 места", chance: "25%", shared: true },
+            { key: "bye-2", label: "Бай", chance: "50%", shared: false },
+        ]);
+        // Two players: the first round is the final itself.
+        const two: TournamentPlan = {
+            elimination: "single",
+            rounds: [{ track: "final", index: 1, advance: 1, slots: [{ seat_count: 2, seats: [{ kind: "draw" }, { kind: "draw" }] }] }],
+        };
+        expect(seatOddsRows(two, [1, 1])).toEqual([
+            { key: "slot-0", label: "Стол 1 · 2 места", chance: "50%", shared: true },
+        ]);
     });
 
     it("uses «раунд» as the only round term in the tournament UI", () => {

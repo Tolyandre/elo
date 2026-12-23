@@ -52,6 +52,22 @@ func planByes(plan bracketPlanDoc) int {
 	return byes
 }
 
+// planPlayers counts the players a plan seats: every starting seat — a draw
+// or a bye.
+func planPlayers(plan bracketPlanDoc) int {
+	n := 0
+	for _, r := range plan.Rounds {
+		for _, s := range r.Slots {
+			for _, seat := range s.Seats {
+				if seat.Kind == "draw" || seat.Kind == "bye" {
+					n++
+				}
+			}
+		}
+	}
+	return n
+}
+
 // planTables counts the tables a plan schedules over all its rounds.
 func planTables(plan bracketPlanDoc) int {
 	tables := 0
@@ -81,15 +97,16 @@ type bracketPlanShapeDoc struct {
 }
 
 type bracketPlanFairnessDoc struct {
-	Equal           bool    `json:"equal"`
-	Spread          float64 `json:"spread"`
-	Byes            int     `json:"byes"`
-	FixedWin        bool    `json:"fixed_win"`
-	TableTypes      int     `json:"table_types"`
-	ConstantAdvance bool    `json:"constant_advance"`
-	WinsMin         int     `json:"wins_min"`
-	WinsMax         int     `json:"wins_max"`
-	HasRematches    bool    `json:"has_rematches"`
+	Equal           bool      `json:"equal"`
+	Spread          float64   `json:"spread"`
+	Odds            []float64 `json:"odds"`
+	Byes            int       `json:"byes"`
+	FixedWin        bool      `json:"fixed_win"`
+	TableTypes      int       `json:"table_types"`
+	ConstantAdvance bool      `json:"constant_advance"`
+	WinsMin         int       `json:"wins_min"`
+	WinsMax         int       `json:"wins_max"`
+	HasRematches    bool      `json:"has_rematches"`
 }
 
 // bracketPlanEntryDoc is one listed plan with its shape and its measured
@@ -197,6 +214,28 @@ func checkPlanEntries(t *testing.T, res bracketPlansJSON, grouped bool) {
 		if e.Fairness.Spread < 1 || e.Fairness.WinsMin < 1 || e.Fairness.WinsMax < e.Fairness.WinsMin ||
 			(e.Fairness.Equal && e.Fairness.Spread != 1) {
 			t.Fatalf("entry fairness is inconsistent: %+v", e.Fairness)
+		}
+		// The odds cross the wire per starting seat — n · title chance, one
+		// per player, summing to the player count — and the spread and the
+		// badge are read off them. They travel as float32 at six decimals.
+		players, odds := planPlayers(e.Plan), e.Fairness.Odds
+		if len(odds) != players {
+			t.Fatalf("entry fairness must carry one odd per player: %d for %d (%s)", len(odds), players, planForm(e.Plan))
+		}
+		sum, lo, hi := 0.0, math.Inf(1), 0.0
+		for _, o := range odds {
+			if o <= 0 {
+				t.Fatalf("a seat's odds must be positive: %v (%s)", odds, planForm(e.Plan))
+			}
+			sum += o
+			lo, hi = min(lo, o), max(hi, o)
+		}
+		if math.Abs(sum-float64(players)) > 1e-4 {
+			t.Fatalf("the odds must sum to the player count %d, got %v (%s)", players, sum, planForm(e.Plan))
+		}
+		if math.Abs(hi/lo-e.Fairness.Spread) > 1e-4 || e.Fairness.Equal != (hi-lo < 1e-5) {
+			t.Fatalf("the spread and the badge must be read off the odds: equal=%v spread=%v odds=%v (%s)",
+				e.Fairness.Equal, e.Fairness.Spread, odds, planForm(e.Plan))
 		}
 		// The spread crosses the wire as float32: allow its second decimal
 		// to sit on a rounding boundary.
@@ -755,6 +794,68 @@ func TestTournament_BracketPlanStart(t *testing.T) {
 		t.Fatalf("start with a plan only the complete list offers: %d %s", w.Code, w.Body.String())
 	}
 	assertBracketFollows(t, getBracket(t, router, unequal), old.Plan)
+}
+
+// TestTournament_BracketPlanNoWaitingDrop pins the rule that bars the waiting
+// drop, end to end. Four players on 4–7 seats cannot seat a losers table, so
+// double elimination offers nothing: it used to offer `Верх 1: 4 → 3 · Финал:
+// 4 → 1`, a first round after which all four players reached the final. That
+// plan no longer starts either. Two players are the same shape — their only
+// double plan was the rematch — and keep only the single final.
+func TestTournament_BracketPlanNoWaitingDrop(t *testing.T) {
+	pool, cleanup := setupTestDB(t)
+	defer cleanup()
+	router := setupRouter(pool)
+
+	admin, _ := createTestUserWithID(t, pool, true)
+	gameID := createTestGame(t, pool, "Нет уж, спасибо!")
+	tid := createPlansTournament(t, pool, router, admin, gameID, 4, 7, 4, "Кубок на четверых")
+
+	double, _ := listBracketPlans(t, router, admin, tid, "grouped=false&elimination=double")
+	if len(double.Data.Plans) != 0 {
+		t.Fatalf("4 players on 4–7 seats cannot seat a losers table — no double-elimination plan, got %s",
+			planForm(double.Data.Plans[0].Plan))
+	}
+	single, _ := listBracketPlans(t, router, admin, tid, "grouped=false&elimination=single")
+	if len(single.Data.Plans) != 1 || planForm(single.Data.Plans[0].Plan) != "4 → 1" {
+		t.Fatalf("4 players on 4–7 seats leave single elimination one plan, got %d", len(single.Data.Plans))
+	}
+	// Nothing offers the double family, so the picker shows no chip for it.
+	both, _ := listBracketPlans(t, router, admin, tid, "grouped=false")
+	if !slices.Equal(both.Data.Facets.Eliminations, []string{"single"}) {
+		t.Fatalf("facets eliminations %v, want [single]", both.Data.Facets.Eliminations)
+	}
+
+	// The plan the picker used to list no longer starts.
+	waiting := `{"elimination":"double","rounds":[` +
+		`{"track":"winners","index":1,"advance":3,"slots":[{"seat_count":4,"seats":[{"kind":"draw"},{"kind":"draw"},{"kind":"draw"},{"kind":"draw"}]}]},` +
+		`{"track":"final","index":1,"advance":1,"slots":[{"seat_count":4,"seats":[` +
+		`{"kind":"source","source_slot":0,"source_place":1},{"kind":"source","source_slot":0,"source_place":2},` +
+		`{"kind":"source","source_slot":0,"source_place":3},{"kind":"source","source_slot":0,"source_place":4}]}]}]}`
+	if w := doJSON(t, router, http.MethodPost, "/tournaments/"+tid+"/start", admin, `{"plan":`+waiting+`}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("a waiting-drop plan must not start, got %d %s", w.Code, w.Body.String())
+	}
+
+	// Two players are the same shape one step smaller. Their only double
+	// plan was the rematch — `Верх 1: 2 → 1 · Финал: 2 → 1` — so they have
+	// none now, and the rematch does not start either.
+	duo := createPlansTournament(t, pool, router, admin, gameID, 2, 4, 2, "Кубок на двоих")
+	doubleTwo, _ := listBracketPlans(t, router, admin, duo, "grouped=false&elimination=double")
+	if len(doubleTwo.Data.Plans) != 0 {
+		t.Fatalf("2 players cannot seat a losers table — no double-elimination plan, got %s",
+			planForm(doubleTwo.Data.Plans[0].Plan))
+	}
+	singleTwo, _ := listBracketPlans(t, router, admin, duo, "grouped=false&elimination=single")
+	if len(singleTwo.Data.Plans) != 1 || planForm(singleTwo.Data.Plans[0].Plan) != "2 → 1" {
+		t.Fatalf("2 players must keep their single final, got %d plans", len(singleTwo.Data.Plans))
+	}
+	rematch := `{"elimination":"double","rounds":[` +
+		`{"track":"winners","index":1,"advance":1,"slots":[{"seat_count":2,"seats":[{"kind":"draw"},{"kind":"draw"}]}]},` +
+		`{"track":"final","index":1,"advance":1,"slots":[{"seat_count":2,"seats":[` +
+		`{"kind":"source","source_slot":0,"source_place":1},{"kind":"source","source_slot":0,"source_place":2}]}]}]}`
+	if w := doJSON(t, router, http.MethodPost, "/tournaments/"+duo+"/start", admin, `{"plan":`+rematch+`}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("the two-player rematch must not start, got %d %s", w.Code, w.Body.String())
+	}
 }
 
 // assertBracketFollows checks that a started bracket materialized a plan: as

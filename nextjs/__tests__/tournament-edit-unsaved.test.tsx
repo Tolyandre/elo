@@ -104,6 +104,8 @@ const entry: BracketPlanEntry = {
     fairness: {
         equal: true,
         spread: 1,
+        // Four players, every seat 1: n · title odds.
+        odds: [1, 1, 1, 1],
         byes: 0,
         fixed_win: true,
         table_types: 1,

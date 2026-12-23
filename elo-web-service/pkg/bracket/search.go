@@ -96,8 +96,7 @@ type seatRef struct {
 	// losers bracket seats.
 	place int
 	// lbSurvivor marks a player who has won at least one losers-track round.
-	// Only such players — or a lone player who could never be seated in an
-	// LB round at all — may pass from the LB into the grand final; see
+	// Only such players may pass from the LB into the grand final; see
 	// lbResolved.
 	lbSurvivor bool
 }
@@ -105,13 +104,12 @@ type seatRef struct {
 // lbResolved reports whether the losers pool is its final winner set — the
 // traditional double-elimination precondition for the grand final. Every
 // member must have won at least one LB round, so an unplayed WB drop never
-// skips the losers bracket straight into the final; a pool of one is always
-// resolved (its single member is the LB winner by waiting — the n=2 rematch
-// case, where no LB round can exist).
+// skips the losers bracket straight into the final: a lone drop waiting
+// there would rejoin every other player in a grand final seating the whole
+// field, and the round that dropped him would have eliminated nobody
+// (ADR-44, amended). A field of two has no other shape — its lone drop
+// cannot seat a losers table — so it has no double elimination at all.
 func lbResolved(lpool []seatRef) bool {
-	if len(lpool) <= 1 {
-		return true
-	}
 	for _, ref := range lpool {
 		if !ref.lbSurvivor {
 			return false
@@ -199,8 +197,8 @@ func (e *enumerator) search(start []seatRef, family string) {
 // bracket seat exactly, the way a classic bracket pads its field (5 players
 // on 2-seat tables: one table and three byes, then everyone plays). At least
 // one slot per round (a bye-only "round" never shrinks the field). With
-// uniform only single-size sets are kept (pass 1). Deterministic order,
-// memoized per (n, allowRemainder, uniform).
+// uniform only single-size sets seating the whole field are kept (pass 1).
+// Deterministic order, memoized per (n, allowRemainder, uniform).
 func (e *enumerator) multisetsFor(n int, allowRemainder, uniform bool) [][]int {
 	key := msKey{n, allowRemainder, uniform}
 	if cached, ok := e.msMemo[key]; ok {
@@ -215,9 +213,8 @@ func (e *enumerator) multisetsFor(n int, allowRemainder, uniform bool) [][]int {
 				return
 			}
 			if remaining == 0 || (allowRemainder && remaining > 0) {
-				// Uniform: single-size sets — and a remainder only as ONE
-				// table (see leastAdvance).
-				if !uniform || (singleSize(cur) && (remaining == 0 || len(cur) == 1)) {
+				// Pass 1 seats no bye: an exactly fair plan has none.
+				if !uniform || (singleSize(cur) && remaining == 0) {
 					m := make([]int, len(cur))
 					copy(m, cur)
 					sort.Sort(sort.Reverse(sort.IntSlice(m)))
@@ -284,9 +281,8 @@ func lessInts(a, b []int) bool {
 // survivor plays the very next round. Beyond that, waiting is reserved for
 // WB drops falling to the losers bracket.
 //
-// Pass 1 keeps every winners round single-size, and a bye goes straight to
-// the grand final or the branch ends (see leastAdvance): no winners round
-// seats a bye there.
+// Pass 1 keeps every winners round single-size and seats no bye at all: an
+// exactly fair plan has none.
 func (e *enumerator) winnersMultisets(pool []seatRef) [][]int {
 	played := false
 	for _, ref := range pool {
@@ -303,24 +299,6 @@ func (e *enumerator) winnersMultisets(pool []seatRef) [][]int {
 		return e.multisetsFor(len(pool), false, e.uniform)
 	}
 	return e.multisetsFor(len(pool), true, e.uniform)
-}
-
-// leastAdvance is the first advance count a winners round seating ms over
-// pool may try; the others follow one by one.
-//
-// A plan is exactly fair only with single-size winners rounds and no byes —
-// with one exception. A single first table advancing all but one leaves a
-// lone drop who waits into a grand final seating the whole field: every
-// player reaches the final for certain, so every seat keeps 1/n. That is the
-// one way a bye is exactly fair (3–4 players, double elimination; reachable
-// since the relaxed merge). Pass 1 admits exactly that shape — a remainder
-// only as one table, advancing all but one — and nothing else short.
-func (e *enumerator) leastAdvance(pool []seatRef, ms []int) int {
-	k := ms[len(ms)-1]
-	if e.uniform && seatTotal(ms) < len(pool) {
-		return k - 1
-	}
-	return 1
 }
 
 // buildRound seats pool refs into the candidate slot set ms (slot-ordered)
@@ -380,7 +358,7 @@ func (e *enumerator) singleDFS(pool []seatRef, rounds []builtRound, tables, wIdx
 	}
 	rid := len(rounds)
 	for _, ms := range e.winnersMultisets(pool) {
-		for p := e.leastAdvance(pool, ms); p < ms[len(ms)-1]; p++ {
+		for p := 1; p < ms[len(ms)-1]; p++ {
 			round, next, _ := buildRound(rid, pool, ms, p)
 			if len(next) == 1 {
 				round.track, round.index = TrackFinal, 1
@@ -402,11 +380,12 @@ func (e *enumerator) singleDFS(pool []seatRef, rounds []builtRound, tables, wIdx
 // merged field fits one table — whether or not the winners bracket could
 // seat another round (ADR-44; the relaxed rule reaches the short "mirror"
 // shapes). A WB drop that the LB could never seat dead-ends the branch
-// instead of skipping into the final; so does a merged field no pool game
-// seats at one table — a multi-round final track is not offered. A bye may
-// reach the final only when the winners bracket had no second round at all,
-// so it still cost the player exactly one round. Both "run LB now" and "run
-// WB next" branches are explored (ADR-26).
+// instead of skipping into the final — a lone one too, since the final would
+// then seat the whole field; so does a merged field no pool game seats at
+// one table — a multi-round final track is not offered. A bye may reach the
+// final only when the winners bracket had no second round at all, so it
+// still cost the player exactly one round. Both "run LB now" and "run WB
+// next" branches are explored (ADR-26).
 func (e *enumerator) doubleDFS(wpool, lpool []seatRef, rounds []builtRound, tables, wIdx, lIdx, depthLeft int) {
 	if e.overBudget() {
 		return
@@ -435,7 +414,7 @@ func (e *enumerator) doubleDFS(wpool, lpool []seatRef, rounds []builtRound, tabl
 	// players unseated (they wait as byes and play the next one).
 	if wPossible {
 		for _, ms := range e.winnersMultisets(wpool) {
-			for p := e.leastAdvance(wpool, ms); p < ms[len(ms)-1]; p++ {
+			for p := 1; p < ms[len(ms)-1]; p++ {
 				round, nextW, drops := buildRound(rid, wpool, ms, p)
 				round.track, round.index = TrackWinners, wIdx
 				newL := make([]seatRef, 0, len(lpool)+len(drops))
@@ -655,35 +634,18 @@ func planSignature(p Plan) string {
 
 // hasPassOneWinnersRounds reports whether the plan lies within pass 1's
 // restriction: every winners round seats tables of one size, and nobody
-// waits a bye — the one exception being a single first table advancing all
-// but one, whose byes and lone drop all go straight to the grand final (see
-// leastAdvance). A plan is exactly fair only then (ADR-44, corrected for the
-// relaxed merge).
+// waits a bye. A plan is exactly fair only then (ADR-44).
 func hasPassOneWinnersRounds(p Plan) bool {
-	if len(p.Rounds) == 0 {
+	if len(p.Rounds) == 0 || planHasByes(p) {
 		return false
 	}
-	winners, single := 0, false
 	for _, r := range p.Rounds {
 		if r.Track != TrackWinners {
 			continue
 		}
-		winners++
-		single = len(r.Slots) == 1
 		for _, s := range r.Slots {
 			if s.SeatCount != r.Slots[0].SeatCount {
 				return false
-			}
-		}
-	}
-	for _, r := range p.Rounds {
-		for _, s := range r.Slots {
-			for _, seat := range s.Seats {
-				// A bye sits in the final right after a single-table winners
-				// round — or the plan is not pass 1's.
-				if seat.Kind == SeatBye && !(r.Track == TrackFinal && winners == 1 && single) {
-					return false
-				}
 			}
 		}
 	}

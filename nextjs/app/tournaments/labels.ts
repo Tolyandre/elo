@@ -96,6 +96,11 @@ export function participantsLabel(count: number): string {
     return ruCount(count, "участник", "участника", "участников");
 }
 
+/** «2 места», «5 мест» — a table's seat count. */
+export function seatsLabel(count: number): string {
+    return ruCount(count, "место", "места", "мест");
+}
+
 /** An entry's line under its round chips: «3 матча · 2 раунда · столы по 4». */
 export function planEntryLabel(shape: BracketPlanShape): string {
     return `${matchesLabel(shape.tables)} · ${roundsLabel(shape.stages)} · столы по ${shape.dominant_size}`;
@@ -108,11 +113,63 @@ export function spreadLabel(spread: number): string {
 
 /**
  * The fairness badge (ADR-44): «равные шансы» for an exactly fair plan,
- * otherwise «шансы до ×1,33» — the best-off starting seat's title odds over
- * the worst-off one's, under equal-strength players.
+ * otherwise «несправедливо до ×1,33» — the best-off starting seat's title
+ * odds over the worst-off one's, under equal-strength players.
  */
 export function fairnessLabel(fairness: Pick<BracketPlanFairness, "equal" | "spread">): string {
-    return fairness.equal ? "равные шансы" : `шансы до ${spreadLabel(fairness.spread)}`;
+    return fairness.equal ? "равные шансы" : `несправедливо до ${spreadLabel(fairness.spread)}`;
+}
+
+/**
+ * A starting seat's chance to become champion — its n·odds over the player
+ * count — as a percentage: «25%», «33,3%».
+ */
+export function titleChanceLabel(odds: number, players: number): string {
+    return `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format((odds / players) * 100)}%`;
+}
+
+/** One line of the odds under «Справедливость»: a first-round table or a bye. */
+export type SeatOdds = {
+    key: string;
+    label: string;
+    /** The title chance of a seat there; every seat of a table has the same. */
+    chance: string;
+    /** Several seats share the chance — the table's. */
+    shared: boolean;
+};
+
+/**
+ * The title odds of a plan's starting seats, by first-round table and then
+ * bye by bye. `fairness.odds` runs in plan order — the first round's seats
+ * slot by slot, then each bye — so this walks the plan the same way.
+ */
+export function seatOddsRows(plan: TournamentPlan, odds: number[]): SeatOdds[] {
+    const players = odds.length;
+    const rows: SeatOdds[] = [];
+    let i = 0;
+    for (const round of plan.rounds) {
+        round.slots.forEach((slot, position) => {
+            slot.seats.forEach((seat) => {
+                if (seat.kind === "source" || i >= players) return;
+                const chance = titleChanceLabel(odds[i], players);
+                if (seat.kind === "draw") {
+                    // One line per table: the odds of its seats are one value.
+                    if (rows.at(-1)?.key !== `slot-${position}`) {
+                        rows.push({
+                            key: `slot-${position}`,
+                            label: `Стол ${position + 1} · ${seatsLabel(slot.seat_count)}`,
+                            chance,
+                            shared: slot.seat_count > 1,
+                        });
+                    }
+                } else {
+                    rows.push({ key: `bye-${i}`, label: "Бай", chance, shared: false });
+                }
+                i++;
+            });
+        });
+    }
+    return rows;
 }
 
 /** Provenance of an unresolved seat: «из стола 2, место 1». */

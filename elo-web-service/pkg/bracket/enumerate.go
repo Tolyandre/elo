@@ -353,12 +353,11 @@ func Enumerate(participants int, pool []GameCapacity, elimination string, cap in
 //
 // With filter.Grouped — the default list — each requested family runs through
 // the passes folded: pass 1 explores only plans whose winners rounds seat
-// tables of one size and leave nobody out — exactly fair plans all look so,
-// with one 3–4-player exception the pass admits too (see leastAdvance) — and
-// pass 2, the unrestricted search, runs only when pass 1 is empty — the
-// count is awkward and the best available is offered. Both deepen by number
-// of matches and stop at a budget; the display filters and the cap do not
-// apply. The result holds the best plan of every shape.
+// tables of one size and leave nobody out — exactly fair plans all look so
+// (ADR-44) — and pass 2, the unrestricted search, runs only when pass 1 is
+// empty — the count is awkward and the best available is offered. Both deepen
+// by number of matches and stop at a budget; the display filters and the cap
+// do not apply. The result holds the best plan of every shape.
 //
 // Without it — the complete list — the passes run unfolded and the result
 // holds every plan they find, the display filters applied before the cap:
@@ -443,12 +442,10 @@ func maxRoundBound(participants int) int {
 // its candidates into best, one entry per shape.
 //
 // Pass 1 — exact. The winners rounds may only be single-size and bye-free —
-// exactly fair plans all look so, plus the one waiting-drop shape of 3–4
-// players the pass admits (ADR-44; see leastAdvance). When it yields at
-// least one plan, its plans are the family's candidates. Pass 2 — best
-// available. When pass 1 is empty the count is awkward, and the
-// unrestricted search runs with the same deepening, in today's order of
-// candidates.
+// exactly fair plans all look so (ADR-44). When it yields at least one plan,
+// its plans are the family's candidates. Pass 2 — best available. When pass
+// 1 is empty the count is awkward, and the unrestricted search runs with the
+// same deepening, in today's order of candidates.
 func (e *enumerator) candidates(start []seatRef, family string) {
 	e.fold, e.best = true, map[shapeKey]Entry{}
 	e.uniform, e.nodeBudget, e.planBudget = true, passOneNodeBudget, planBudget

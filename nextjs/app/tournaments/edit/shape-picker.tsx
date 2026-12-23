@@ -21,6 +21,7 @@ import {
     planEntryLabel,
     planPreview,
     roundLabel,
+    seatOddsRows,
 } from "../labels";
 import { PlanBracketPreview } from "../plan-bracket-preview";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -258,19 +259,23 @@ export function ShapePicker({
                         <div className="space-y-3 rounded-xl border p-3">
                             <h3 className="text-sm font-semibold">Предпросмотр выбранной формы</h3>
                             <PlanBracketPreview plan={plan} />
-                            <div className="flex items-center gap-2 flex-wrap">
-                                {/* w-32 lines the label up with the rows above. */}
-                                <span className="inline-flex w-32 shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                                    Справедливость
-                                    <HelpHint label="Что значит «справедливость»?">
-                                        Насколько форма выравнивает шансы на победу. При равной силе
-                                        игроков у каждого места в первом раунде одинаковые шансы стать
-                                        чемпионом. «×1,33» значит, что у самого удачного места шансы в
-                                        1,33 раза выше, чем у самого неудачного. Список форм выстроен
-                                        от самых справедливых.
-                                    </HelpHint>
-                                </span>
-                                <FairnessBadge fairness={selected.fairness} />
+                            <div className="space-y-2">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    {/* w-32 lines the label up with the rows above. */}
+                                    <span className="inline-flex w-32 shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                                        Справедливость
+                                        <HelpHint label="Что значит «справедливость»?">
+                                            Насколько форма выравнивает шансы на победу. При равной силе
+                                            игроков у каждого места в первом раунде одинаковые шансы стать
+                                            чемпионом. «Несправедливо до ×1,33» значит, что у самого удачного
+                                            места шансы в 1,33 раза выше, чем у самого неудачного — ниже
+                                            эти шансы перечислены по столам первого раунда. Список форм
+                                            выстроен от самых справедливых.
+                                        </HelpHint>
+                                    </span>
+                                    <FairnessBadge fairness={selected.fairness} />
+                                </div>
+                                <SeatOddsList entry={selected} />
                             </div>
                         </div>
                     )}
@@ -373,11 +378,33 @@ function PlanOption({ entry, details = true }: { entry: BracketPlanEntry; detail
         <div className="flex min-w-0 flex-col gap-1">
             <PlanChips plan={entry.plan} />
             {details && (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-xs text-muted-foreground">{planEntryLabel(entry.shape)}</span>
                     <FairnessBadge fairness={entry.fairness} />
                 </div>
             )}
+        </div>
+    );
+}
+
+/**
+ * What the fairness badge means in chances: the title chance of every
+ * starting seat of the chosen plan, one line per first-round table — «Стол
+ * 1 · 4 места: по 25%» — and one per bye.
+ */
+function SeatOddsList({ entry }: { entry: BracketPlanEntry }) {
+    const rows = seatOddsRows(entry.plan, entry.fairness.odds);
+    return (
+        <div className="space-y-1 text-xs">
+            <p className="text-muted-foreground">Шанс стать чемпионом:</p>
+            <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5">
+                {rows.map((row) => (
+                    <div key={row.key} className="contents">
+                        <span className="text-muted-foreground">{row.label}</span>
+                        <span>{row.shared ? `по ${row.chance}` : row.chance}</span>
+                    </div>
+                ))}
+            </div>
         </div>
     );
 }

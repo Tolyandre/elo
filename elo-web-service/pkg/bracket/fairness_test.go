@@ -411,14 +411,16 @@ func pathProfiles(p Plan) [][]string {
 	return profiles
 }
 
-// TestFairnessEqualProfiles pins the one direction that holds: seats with
-// the same path profile have the same odds, so a plan of uniform profiles
-// must score Equal. The converse is an observation, not a theorem — a 4-seat
-// rematch shape (2 → 1 with two byes, then a 4-seat final) gives the dropped
-// player two paths into the same final and scores equal odds on differing
-// profiles — so it is only counted here.
+// TestFairnessEqualProfiles pins both directions on the plans measured. The
+// one that is proved: seats with the same path profile have the same odds,
+// so a plan of uniform profiles must score Equal. The converse is an
+// observation, not a theorem — equal odds on differing profiles used to
+// arise from the waiting drop, which gave the dropped player two paths into
+// the same final — and it has held on every plan measured since that shape
+// was barred; a failure here means a plan is fair for a reason the profile
+// does not capture.
 func TestFairnessEqualProfiles(t *testing.T) {
-	uniform, coincidental, checked := 0, 0, 0
+	uniform, checked := 0, 0
 	for name, pool := range fairnessPools() {
 		for n := 4; n <= 7; n++ {
 			for _, elimination := range []string{EliminationSingle, EliminationDouble} {
@@ -438,13 +440,13 @@ func TestFairnessEqualProfiles(t *testing.T) {
 							t.Fatalf("%d/%s %s: equal path profiles but unequal odds %v: %s", n, name, elimination, f.Odds, describe(p))
 						}
 					} else if f.Equal {
-						coincidental++
+						t.Fatalf("%d/%s %s: equal odds on differing path profiles %v: %s", n, name, elimination, f.Odds, describe(p))
 					}
 				}
 			}
 		}
 	}
-	t.Logf("profiles: %d uniform (all fair), %d fair on differing profiles, of %d plans", uniform, coincidental, checked)
+	t.Logf("profiles: %d of %d plans carry uniform profiles and all of those are fair; no other plan is", uniform, checked)
 }
 
 // TestFairnessOddsSumToPlayers pins the normalization on the plans the oracles

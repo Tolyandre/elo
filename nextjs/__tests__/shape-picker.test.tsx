@@ -55,7 +55,7 @@ function round(track: PlanRound["track"], index: number, advance: number, ...siz
     };
 }
 
-const fair: BracketPlanFairness = {
+const fairBase: Omit<BracketPlanFairness, "odds"> = {
     equal: true,
     spread: 1,
     byes: 0,
@@ -67,27 +67,44 @@ const fair: BracketPlanFairness = {
     has_rematches: false,
 };
 
-function unfair(spread: number): BracketPlanFairness {
-    return { ...fair, equal: false, spread, constant_advance: false, wins_min: 1, wins_max: 3 };
+/** An exactly fair plan of `players` players: every starting seat keeps 1. */
+function fair(players: number): BracketPlanFairness {
+    return { ...fairBase, odds: Array.from({ length: players }, () => 1) };
+}
+
+/**
+ * An unfair plan with the given per-seat odds — n · title chance, summing to
+ * the player count — whose spread is the largest over the smallest.
+ */
+function unfair(odds: number[]): BracketPlanFairness {
+    return {
+        ...fairBase,
+        equal: false,
+        spread: Math.max(...odds) / Math.min(...odds),
+        odds,
+        constant_advance: false,
+        wins_min: 1,
+        wins_max: 3,
+    };
 }
 
 const flagship: BracketPlanEntry = {
     plan: { elimination: "single", rounds: [round("winners", 1, 2, 4, 4), round("final", 1, 1, 4)] },
     shape: { dominant_size: 4, tables: 3, stages: 2 },
-    fairness: fair,
+    fairness: fair(8),
 };
 
 const threes: BracketPlanEntry = {
     plan: { elimination: "single", rounds: [round("winners", 1, 2, 3, 3), round("final", 1, 1, 4)] },
     shape: { dominant_size: 3, tables: 3, stages: 2 },
-    fairness: fair,
+    fairness: fair(6),
 };
 
 /** The same shape as `threes` — the complete list keeps both where the one-per-shape list kept one. */
 const threesOne: BracketPlanEntry = {
     plan: { elimination: "single", rounds: [round("winners", 1, 1, 3, 3), round("final", 1, 1, 2)] },
     shape: { dominant_size: 3, tables: 3, stages: 2 },
-    fairness: fair,
+    fairness: fair(6),
 };
 
 const shortDouble: BracketPlanEntry = {
@@ -96,13 +113,7 @@ const shortDouble: BracketPlanEntry = {
         rounds: [round("winners", 1, 1, 4, 4), round("losers", 1, 1, 3, 3), round("final", 1, 1, 4)],
     },
     shape: { dominant_size: 4, tables: 5, stages: 3 },
-    fairness: fair,
-};
-
-const mixed: BracketPlanEntry = {
-    plan: { elimination: "single", rounds: [round("winners", 1, 1, 3, 3, 2), round("final", 1, 1, 3)] },
-    shape: { dominant_size: 3, tables: 4, stages: 2 },
-    fairness: unfair(1.5),
+    fairness: fair(8),
 };
 
 const twos: BracketPlanEntry = {
@@ -111,17 +122,25 @@ const twos: BracketPlanEntry = {
         rounds: [round("winners", 1, 1, 2, 2, 2, 2), round("losers", 1, 1, 2, 2), round("final", 1, 1, 2)],
     },
     shape: { dominant_size: 2, tables: 7, stages: 3 },
-    fairness: unfair(1.5),
+    fairness: fair(8),
 };
 
+/** ×1,5: a seat at the two-seat table is half again as likely as one at a three-seat table. */
+const mixed: BracketPlanEntry = {
+    plan: { elimination: "single", rounds: [round("winners", 1, 1, 3, 3, 2), round("final", 1, 1, 3)] },
+    shape: { dominant_size: 3, tables: 4, stages: 2 },
+    fairness: unfair([8 / 9, 8 / 9, 8 / 9, 8 / 9, 8 / 9, 8 / 9, 4 / 3, 4 / 3]),
+};
+
+/** ×2: half the field keeps 1/4, the other half 1/2. */
 const formerDefault: BracketPlanEntry = {
     plan: { elimination: "single", rounds: [round("winners", 1, 1, 4, 2), round("final", 1, 1, 2)] },
     shape: { dominant_size: 2, tables: 3, stages: 2 },
-    fairness: unfair(2),
+    fairness: unfair([1.5, 1.5, 1.5, 1.5, 3, 3]),
 };
 
 /** The server's order: exactly fair plans first, then by how far their odds spread. */
-const entries = [flagship, threes, threesOne, shortDouble, mixed, twos, formerDefault];
+const entries = [flagship, threes, threesOne, shortDouble, twos, mixed, formerDefault];
 
 const facets: BracketPlanFacets = {
     eliminations: ["double", "single"],
@@ -142,7 +161,14 @@ const complete: BracketPlansPage = { plans: entries, truncated: false, cap: 200,
 /** No exactly fair plan exists for the count: the list leads with the closest ones. */
 const awkward: BracketPlansPage = {
     ...complete,
-    plans: entries.map((e) => ({ ...e, fairness: unfair(e.fairness.equal ? 1.3333334 : e.fairness.spread) })),
+    plans: entries.map((e) => ({
+        ...e,
+        fairness: e.fairness.equal
+            // The closest shape of an awkward count, ×1,33: one table a third
+            // better off than the other.
+            ? unfair(e.fairness.odds.map((_, i) => (i < e.fairness.odds.length / 2 ? 6 / 7 : 8 / 7)))
+            : e.fairness,
+    })),
     facets: { ...facets, fair_eliminations: [] },
 };
 
@@ -203,6 +229,11 @@ function renderPicker(onStarted = () => {}) {
             );
             return heading?.parentElement?.textContent ?? "";
         },
+        /** The odds under «Справедливость»: [label, chance] per line. */
+        oddsRows: () =>
+            [...document.body.querySelectorAll("div.contents")].map(
+                (row) => [...row.querySelectorAll("span")].map((s) => s.textContent ?? ""),
+            ),
         unmount() {
             act(() => {
                 root.unmount();
@@ -306,11 +337,12 @@ describe("shape picker: every plan, the fairest first", () => {
         expect(texts[0]).toContain("3 матча · 2 раунда · столы по 4");
         expect(texts[0]).toContain("равные шансы");
         expect(texts[3]).toContain("5 матчей · 3 раунда · столы по 4");
-        expect(texts[4]).toContain("4 матча · 2 раунда · столы по 3");
-        expect(texts[4]).toContain("шансы до ×1,5");
-        expect(texts[5]).toContain("7 матчей · 3 раунда · столы по 2");
+        expect(texts[4]).toContain("7 матчей · 3 раунда · столы по 2");
+        expect(texts[4]).toContain("равные шансы");
+        expect(texts[5]).toContain("4 матча · 2 раунда · столы по 3");
+        expect(texts[5]).toContain("несправедливо до ×1,5");
         expect(texts[6]).toContain("3 матча · 2 раунда · столы по 2");
-        expect(texts[6]).toContain("шансы до ×2");
+        expect(texts[6]).toContain("несправедливо до ×2");
         view.unmount();
     });
 
@@ -321,16 +353,15 @@ describe("shape picker: every plan, the fairest first", () => {
         // Nothing is chosen: no fairness row, no legend of what the list could offer.
         expect(view.rowLabels()).toEqual(["Сетка", "Преобладающий размер стола"]);
         expect(view.previewText()).toBe("");
-        for (const absent of ["Справедливость", "равные шансы", "шансы до"]) {
+        for (const absent of ["Справедливость", "равные шансы", "несправедливо до"]) {
             expect(view.text(), absent).not.toContain(absent);
         }
 
-        await pickOption(4);
+        await pickOption(5);
         expect(view.previewText()).toContain("Справедливость");
-        expect(view.previewText()).toContain("шансы до ×1,5");
+        expect(view.previewText()).toContain("несправедливо до ×1,5");
         expect(view.previewText()).not.toContain("равные шансы");
-        expect(occurrences(view.text(), "шансы до ×1,5")).toBe(1);
-        expect(view.text()).not.toContain("равные шансы");
+        expect(occurrences(view.text(), "несправедливо до ×1,5")).toBe(1);
         expect(view.rowLabels()).toEqual(["Сетка", "Преобладающий размер стола", "Справедливость"]);
         expect(
             document.body.querySelector('button[aria-label="Что значит «справедливость»?"]'),
@@ -339,7 +370,40 @@ describe("shape picker: every plan, the fairest first", () => {
         // The row follows the choice: the fairest plan reads «равные шансы».
         await pickOption(0);
         expect(view.previewText()).toContain("равные шансы");
-        expect(view.previewText()).not.toContain("шансы до");
+        expect(view.previewText()).not.toContain("несправедливо до");
+        view.unmount();
+    });
+
+    it("lists the title chance of every first-round table under «Справедливость»", async () => {
+        const view = renderPicker();
+        await act(async () => {}); // flush the plans fetch
+
+        // Nothing is chosen: no odds.
+        expect(view.oddsRows()).toEqual([]);
+
+        // ×2: half the field keeps 1/4, the other half 1/2 — what the badge
+        // means in chances.
+        await pickOption(6);
+        expect(view.previewText()).toContain("Шанс стать чемпионом:");
+        expect(view.oddsRows()).toEqual([
+            ["Стол 1 · 4 места", "по 25%"],
+            ["Стол 2 · 2 места", "по 50%"],
+        ]);
+
+        // A table of three seats is one line: its seats share a chance.
+        await pickOption(5);
+        expect(view.oddsRows()).toEqual([
+            ["Стол 1 · 3 места", "по 11,1%"],
+            ["Стол 2 · 3 места", "по 11,1%"],
+            ["Стол 3 · 2 места", "по 16,7%"],
+        ]);
+
+        // An exactly fair plan: every table the same chance.
+        await pickOption(0);
+        expect(view.oddsRows()).toEqual([
+            ["Стол 1 · 4 места", "по 12,5%"],
+            ["Стол 2 · 4 места", "по 12,5%"],
+        ]);
         view.unmount();
     });
 
@@ -426,7 +490,7 @@ describe("shape picker: every plan, the fairest first", () => {
         );
         const texts = await listOptions();
         expect(texts.join(" ")).not.toContain("равные шансы");
-        expect(texts[0]).toContain("шансы до ×1,33");
+        expect(texts[0]).toContain("несправедливо до ×1,33");
 
         // Under a filter the note blames the filters, not the count.
         mocks.page = { ...awkward, plans: awkward.plans.slice(0, 3), facets: { ...facets, fair_eliminations: [] } };
