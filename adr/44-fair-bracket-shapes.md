@@ -6,8 +6,14 @@ plan per genuinely different shape, and the enumerator becomes a two-pass
 directed search. Decided from measurements of the running enumerator
 (474,229 plans, 4–12 players, six seat pools) and of a prototype of every
 alternative below, the rejected ones included.
-**Status: decided, not implemented.** Until it ships, ADR-26 describes the
-running behaviour; the implementing session follows this document.
+**Status: implemented** — `pkg/bracket` (`fairness.go`, `search.go`,
+`shape.go`, `enumerate.go`), `openapi/tournaments.yaml` and the handler, the
+Next.js shape picker, API slice and help page. It supersedes the plan list,
+the `bracket-plans` endpoint and the shape picker of ADR-26; what ADR-26 says
+of the legacy list still describes it. Where the implementation showed this
+design wrong, the text says so in place, marked **Implemented**, and the
+differences are gathered under [What changed while
+implementing](#what-changed-while-implementing).
 
 ## Problem
 
@@ -62,9 +68,10 @@ organizer's complaints:
    matches). The list shows the best plan of each shape and the organizer
    picks with three controls: «Сетка», «Столы», «Матчи».
 3. **The search is directed.** Plans that can be exactly fair have uniform
-   winners rounds, so the search for them explores only those. Both searches
-   deepen by number of matches and stop at a budget; awkward player counts
-   fall back to the unrestricted one.
+   winners rounds (with one 3–4-player exception — see Fairness model), so
+   the search for them explores only those. Both searches deepen by number
+   of matches and stop at a budget; awkward player counts fall back to the
+   unrestricted one.
 4. **No third bracket.** Triple elimination does not make an uneven count
    fairer than double elimination (measured below).
 5. **The winners bracket may end into the grand final early.** The merge is
@@ -113,12 +120,26 @@ search relies on:
 > A plan is exactly fair only if every winners round seats tables of one
 > size and leaves nobody out.
 
+**Implemented — one exception.** The lemma was measured before the relaxed
+merge (below). Since it, a lone drop can wait into a grand final that seats
+the whole field: one first table advances all but one, and the byes and the
+drop go straight into the final. Every player then reaches it for certain,
+so every seat keeps 1/n. These shapes exist for 3–4 players in double
+elimination (`3/2–4 [2 → 1] · final 3`, `4/2–4 [2 → 1] · final 4`, `4/2–4
+[3 → 2] · final 4`, `4/3–4 [3 → 2] · final 4`, `3/2–3 [2 → 1] · final 3`)
+and are the only exactly fair plans with a bye:
+`TestFairPlansHaveUniformWinnersRounds` checks every plan of the
+unrestricted search for 2–9 players on the three pools. From 5 players on
+the lemma holds unchanged, and pass 1 admits exactly that shape besides the
+uniform ones.
+
 The losers bracket is free: it may mix sizes (`3+2`) as long as every
 starting seat still sees the same set of paths.
 
 Three more facts the design uses:
 
-- **A bye is never exactly fair** (0 of the 474,229 plans with a bye are).
+- **A bye is never exactly fair** (0 of the 474,229 plans with a bye are;
+  the 3–4-player shapes above are the exception, see Implemented there).
 - **Losing a winners table is never the better strategy.** Over all 471,987
   double-elimination plans, the title odds after dropping out of a winners
   table never exceed those after advancing (one 4-player plan where they are
@@ -188,11 +209,16 @@ revisit only if organizers ask for longer brackets on clean counts.
 ### Secondary properties
 
 Among exactly fair plans of one shape the picker prefers, in order: no byes
-(they cannot be fair anyway), fixed-win, fewest distinct table types, a
-constant advance count, equal round counts. These are preferences, not
-fairness. Fully uniform brackets (one table type everywhere) are rare — for
+(they cannot be fair above four players), fixed-win, fewest distinct table
+types, a constant advance count, equal round counts. These are preferences,
+not fairness. Fully uniform brackets (one table type everywhere) are rare — for
 8 players on 3–4 seats exactly one exists: winners `4+4 → 2`, `4 → 2`;
 losers `4 → 2`, `4 → 2`; final `4 → 1`.
+
+**Implemented.** Equal profiles give equal odds, but not the other way round:
+equal odds do not imply equal profiles, so the path profile is an oracle for
+«same profile ⇒ same odds» and for `Equal` only up to that implication. The
+order of preferences is the rank key below and ships as written.
 
 ## Plan quality: `Plan.Fairness()`
 
@@ -235,6 +261,15 @@ budget-full pass scores 20,000 plans, and scoring should stay well under
 half a second. Keep a path-profile version in tests only, as the oracle for
 `Equal`.
 
+**Implemented — as a backward pass.** The per-seat walk above scored a plan
+in about 70 µs, most of it re-walking the suffixes that seats share. The
+shipped `Fairness` flattens the plan once, indexes every seat by the place
+it is fed from, and computes each seat's value once from its successors' —
+a memoized backward path sum: 1.0 µs and four allocations per plan
+(`BenchmarkFairness`), so a budget-full pass scores in 20 ms. The winners and
+losers round counts are fields of the struct, as declared; everything else
+is as designed.
+
 ## Search
 
 ### Two passes
@@ -242,8 +277,9 @@ half a second. Keep a path-profile version in tests only, as the oracle for
 `EnumerateFiltered` runs each requested family through:
 
 - **Pass 1 — exact.** The winners rounds may only be single-size and
-  bye-free (the lemma above). When pass 1 yields at least one plan, those are
-  the family's candidates: every exactly fair plan is among them, and nothing
+  bye-free (the lemma above), plus the one waiting-drop shape of 3–4 players
+  (Implemented there). When pass 1 yields at least one plan, those are the
+  family's candidates: every exactly fair plan is among them, and nothing
   else is offered in the grouped list. Shapes that exist only with byes or
   mixed winners rounds (short ones like `4 → 2` with two byes) stay reachable
   through the legacy list only.
@@ -252,6 +288,9 @@ half a second. Keep a path-profile version in tests only, as the oracle for
   today's order of candidates.
 - **Legacy list** (`grouped=false`, see API): the unrestricted search with
   today's round deepening and cap, unchanged except for the ranking.
+- **Memory.** Each pass scores a plan as it is emitted and keeps only the
+  best entry of each shape, so a search holds shapes, not plans — 20,000
+  plans of a dozen shapes never sit in memory at once.
 
 ### Deepening by number of matches
 
@@ -265,6 +304,14 @@ or when a budget is hit. The compact shapes — the «Матчи: меньше»
 therefore always complete before the long ones, whatever the order of
 candidates.
 
+**Implemented — the two budgets cut differently.** The node budget cuts
+wherever it is reached. The plan budget is read between bounds only: a
+bound runs whole, so every shape it reaches is complete and its entry the
+true best of the shape. A bound cut midway could list a shape with an unfair
+variant while its fair one sat just past the cut. The pass then reports
+`truncated`, and only shapes with more matches than the longest one listed
+may be missing.
+
 ### Budgets and truncation
 
 | | plan budget | node budget |
@@ -275,6 +322,7 @@ candidates.
 
 `Result.Truncated` reports that a budget cut a pass; in the grouped list it
 means shapes with more matches than the longest returned one may be missing.
+In the legacy list it also reports that the cap cut the list, as before.
 
 ### The grand final without an exhausted winners bracket
 
@@ -307,12 +355,21 @@ shape at 8 players is now represented by the mirror instead of
 exactly fair: all of them on the 3–4 and 2–3 pools, 830 of 860 at 8 players
 on 2–4 seats. `Plan.Validate` needs no change: the final already only has
 to seat every advancement place of the last winners and losers rounds.
+(The shipped enumerator reproduces this table exactly.)
 
 ### `OffersPlan`
 
 Unchanged in meaning: the submitted plan must be one the enumerator offers.
 Run pass 1 first (cheap) and fall back to the unrestricted search when the
 plan is not among its results, so a plan from the legacy list still starts.
+
+**Implemented.** Pass 1 runs first only for a plan that could be its own —
+one with uniform winners rounds. For any other plan it merely probes whether
+the count is clean (it stops at the first plan). Pass 2 then runs only when
+pass 1 yielded nothing, and the legacy round-deepened search last, so a plan
+that only the legacy list offers still starts. All three run in a target
+mode under their budgets: nothing is materialized, and the search stops at
+the first plan whose signature equals the submitted one's.
 
 ### Rejected alternatives
 
@@ -358,7 +415,14 @@ plan is not among its results, so a plan from the legacy list still starts.
   fifth decimal — `Tables` ascending, exact `Spread` ascending,
   `DominantSize` ascending, `Byes` ascending, `CanonicalJSON`.
 
-What the organizer sees (prototype, final settings, after dominance):
+**Implemented.** Both keys' last tie-break compares the plan's byte
+signature (`planSignature`: the canonical fields as varints) instead of
+encoding JSON per comparison — the same equality as `CanonicalJSON`, at a
+fraction of the cost (the legacy list's pathological test spent a fifth of
+its time in `encoding/json`). The legacy list takes this list order too.
+
+What the organizer sees (prototype, final settings, after dominance; the
+shipped lists match it at 7, 8 and 32 players in single elimination):
 
 - **8 players, 3–4 seats.** Single elimination, 4 shapes, all exactly fair:
   3 matches `4+4 → 2 · final 4 → 1`; 4 matches `4+4 → 2, 4 → 3 · final
@@ -376,10 +440,16 @@ What the organizer sees (prototype, final settings, after dominance):
 - **10 players, 2–4 seats.** No exactly fair shape. Single elimination, 18
   shapes from ×1.333 (`4+3+3 → 1 · final 3 → 1`, 4 matches); double
   elimination, 18 shapes with 6–12 matches from ×1.048 (`4+3+3 → 1, 3 → 1 |
-  3+3+3 → 1 | final 4 → 1`, 8 matches).
+  3+3+3 → 1 | final 4 → 1`, 8 matches). *(Implemented: the double list ends
+  at the plan budget with 14 shapes of 6–11 matches.)*
 - **32 players, 2–4 seats.** Single elimination, 32 shapes from 11 matches,
   all exactly fair; double elimination, 11 shapes with 21–28 matches, all
-  fair but one.
+  fair but one. *(Implemented: 8 double shapes of 21–26 matches, 7 fair.)*
+
+A shape is the pair (dominant size, matches), so two plans that share it
+compete for one line: at 6 players the exactly fair `3+3 → 1 · final 2 → 1`
+and `3+3 → 2 · final 4 → 1` are both (3 seats, 3 matches) and only the first
+— the smaller signature — is listed; the second stays in the legacy list.
 
 ## API
 
@@ -403,6 +473,13 @@ What the organizer sees (prototype, final settings, after dominance):
 - `truncated` now reports a budget cut; `cap` applies to the legacy list.
 - Rewrite the operation description: the list is fairness-ranked, one plan
   per shape; the legacy list is completeness.
+
+**Implemented.** The three new facets describe the listed entries in both
+modes — in the legacy list, the plans that survived the display filters and
+the cap — and are sorted: `fair_eliminations` alphabetically like
+`eliminations` (`[double, single]`), the two numeric ones ascending. `spread`
+crosses the wire as `float32`; a value within 10⁻⁷ of 1 reads exactly 1, and
+`equal` remains the truth.
 
 ## UI
 
@@ -430,6 +507,25 @@ What the organizer sees (prototype, final settings, after dominance):
   response and the existing query parameters, each option still badged.
 - Selection is by canonical JSON of `entry.plan`; `startTournamentPromise`
   receives `entry.plan`. No option is preselected (as today).
+
+**Implemented, as designed, plus:**
+
+- The default list is one request without query parameters — «Сетка»
+  filters client-side like the other two rows — refetched only when the pool
+  or the participant list changes.
+- A chip goes dim while no representative has its value under the other
+  rows' selections, so no combination of the three rows empties the list;
+  every chip stays on show, one per facet value. A row with a single option
+  is not shown until it is selected.
+- The badge hint sits on a legend row above the list that also shows the
+  list's range — «равные шансы» and the worst «шансы до ×N» among the
+  entries — since a Radix option cannot hold a popover.
+- In the legacy list the no-fair line ends at «…добиться нельзя»: that list
+  is every plan, not the closest shapes.
+- The start confirmation repeats the chosen entry's line and badge.
+- While «Ещё фильтры» is open the «Столы» and «Матчи» rows are hidden; their
+  selections apply again when it closes. The legacy list keeps its own cap
+  line («Показаны первые N вариантов (лимит cap) — всего больше»).
 
 `nextjs/app/api/tournaments.ts`: `getTournamentBracketPlansPromise` returns
 `BracketPlanEntry[]`; `BracketPlanFilters` gains `grouped`.
@@ -478,6 +574,28 @@ filter client-side; badge texts; the no-fair-shape and truncated lines; the
 «Ещё фильтры» toggle refetches with `grouped=false`; start sends
 `entry.plan`.
 
+**Implemented.** All of the above, and:
+
+- `TestFairnessMatchesMonteCarlo` — 400,000 simulated brackets agree with
+  the path sum; `TestFairnessOddsSumToPlayers` — a plan's seat odds sum to
+  its player count; `TestGroupedFacets`, `TestGroupedListOnePerShape`.
+- `TestFairPlansHaveUniformWinnersRounds` states the corrected lemma: from
+  5 players on, fair plans have single-size, bye-free winners rounds; the
+  fair plans with a bye are exactly the waiting-drop shapes of 3–4 players.
+- `TestRankKey` and `TestOffersPlanBehindTheGroupedList` — the rank key
+  field by field; `OffersPlan` for a plan of each pass and one only the
+  legacy search reaches.
+- Integration: `TestTournament_BracketPlanEntries` pins the lists of 8 and 7
+  players on 3–4 seats (4 + 14 shapes, all fair; 6 + 11, none fair) and the
+  legacy cap; `TestTournament_BracketPlanStart` starts a grouped entry and
+  the legacy-only `4+2 → 1 · final 2 → 1` and checks each bracket against
+  its plan; `TestTournament_BracketPlans` exercises the legacy chips with
+  `grouped=false` and that they leave the default list untouched.
+- Vitest: `shape-picker-shapes.test.tsx` (the five cases above, the dimmed
+  chips, the confirmation text), `shape-picker-filters.test.tsx` (the legacy
+  chips behind the toggle), `tournament-labels.test.ts` (the match, spread
+  and badge labels).
+
 ## Rollout
 
 1. `Plan.Fairness()` and its tests (pure, no behaviour change yet).
@@ -488,7 +606,9 @@ filter client-side; badge texts; the no-fair-shape and truncated lines; the
 4. The shape picker, the API client, the help page; Vitest, lint, `tsc`.
 5. Update ADR-26's amendment note from "pending" to shipped.
 
-No migration: the plan document, the rounds, slots and seats are unchanged.
+All five steps shipped in one change. No migration: the plan document, the
+rounds, slots and seats are unchanged, and so are `package.json` and the
+lockfile.
 
 ## Consequences
 
@@ -517,6 +637,41 @@ No migration: the plan document, the rounds, slots and seats are unchanged.
   survivors in the first round would order the last two differently; it is
   one line in the rank key.
 
+**Implemented.** The first two bullets and the last three hold as written.
+The other two, measured on the shipped enumerator (the table below):
+
+- Cost: at most 1.5 s per family on every count measured — 5–16, 20, 24 and
+  32 players on the three pools (slowest: 1.46 s for double elimination at
+  15 players on 2–4 seats; 1.2 s at 32 players on 3–4 seats); a complete
+  count takes 0.35 s at most.
+- Truncation: pass 2 fills its plan budget from 10 players on 2–4 seats and
+  from 13 on 3–4 and 2–3; pass 1 from 12 players on 2–4, from 16 on 3–4 and
+  from 24 on 2–3 seats — the counts measured were 5–16, 20, 24 and 32. At 20
+  players on 2–4 seats the node budget cuts first. The list then ends at its
+  longest shape — 15 matches at 12 players on 2–4 seats, 16 at 16, 26 at 32;
+  on 3–4 seats 20, 20 and 29 — and `truncated` says so. Single elimination
+  never hits a budget on any of them.
+
+## What changed while implementing
+
+- **The lemma has an exception.** Exactly fair plans with a bye exist for
+  3–4 players in double elimination (see Fairness model); pass 1 admits that
+  one shape. From 5 players on nothing changes.
+- **The budget-cut lists are shorter than the prototype's.** The plan budget
+  is read between bounds so that every listed shape is complete and its
+  entry its shape's true best; the prototype stopped later. At 12, 16 and 32
+  players on 2–4 seats the double-elimination list has 20, 13 and 8 shapes
+  against the prototype's 24, 21 and 11, and at 10 players 14 against 18.
+  What goes missing is the long tail of fair double-elimination shapes on
+  crowded counts; the shortest shapes are always complete.
+- **`Fairness` is a backward pass**, 70 times faster than the designed walk.
+- **The tie-break is a byte signature**, not `CanonicalJSON` text.
+- **A shape is a pair (dominant size, matches).** Plans that share it
+  compete for one line, so a second exactly fair plan of a familiar shape —
+  `3+3 → 2 · final 4 → 1` at 6 players — can stay in the legacy list.
+- **`fair_eliminations` is sorted** like `eliminations`.
+- **The picker's details** are listed under UI.
+
 ## Measurements behind the decision
 
 Prototype on one core, final settings (pass 1 with the relaxed merge; pass 2
@@ -544,6 +699,32 @@ players enumerated in under 1.3 s per family without a budget. For
 comparison, today's enumerator spends 239,663 nodes on 21,063 plans at 8
 players and 689,078 nodes on 61,022 plans at 9 players (2–4 pool, double
 elimination) before any grouping.
+
+The shipped enumerator, same settings, same core, scoring included. *Plans*
+are those emitted by the pass — past the plan budget when it is read between
+bounds:
+
+| pool, players | pass | nodes | plans | time | result |
+| --- | --- | --- | --- | --- | --- |
+| 2–4, 8 | 1, double | 54,614 | 5,230 | 124 ms | complete, 27 shapes, all fair |
+| 2–4, 9 | 1, double | 53,023 | 5,214 | 134 ms | complete, 17 shapes, all fair |
+| 2–4, 10 | 2, double | 200,922 | 28,297 | 475 ms | plan budget, 14 shapes of 6–11 matches |
+| 2–4, 12 | 1, double | 231,944 | 32,990 | 605 ms | plan budget, 20 shapes (19 fair) of 8–15 |
+| 2–4, 16 | 1, double | 183,268 | 21,734 | 443 ms | plan budget, 13 shapes, all fair, of 10–16 |
+| 2–4, 20 | 2, double | 1,000,001 | 29,147 | 1,131 ms | node budget, 8 shapes of 13–17 |
+| 2–4, 20 | 2, single | 75,399 | 8,264 | 225 ms | complete, 35 shapes of 7–19 |
+| 2–4, 32 | 1, single | 5,107 | 505 | 21 ms | complete, 32 shapes, all fair |
+| 2–4, 32 | 1, double | 454,752 | 37,580 | 1,063 ms | plan budget, 8 shapes (7 fair) of 21–26 |
+| 3–4, 20 | 2, double | 422,047 | 29,733 | 750 ms | plan budget, 9 shapes of 13–18 |
+| 3–4, 32 | 1, double | 452,332 | 38,032 | 1,200 ms | plan budget, 14 shapes (13 fair) of 21–29 |
+| 2–3, 32 | 1, double | 266,470 | 23,431 | 967 ms | plan budget, 10 shapes, all fair, of 46–55 |
+
+On the 3–4 pool 12 players is complete (24 shapes, all fair, 8–20 matches)
+and on 2–3 so are 12 and 16 (17 and 9 shapes). The other budget-cut cases
+are 11, 13–16 and 24 players on 2–4 seats, 13–16 and 24 on 3–4 and 13–15,
+20 and 24 on 2–3 (double elimination, plan budget). The counts measured were
+5–16, 20, 24 and 32; the complete ones among them took at most 347 ms per
+family, and the slowest of all 1.46 s.
 
 ## References
 

@@ -5,12 +5,16 @@ import { describe, expect, it } from "vitest";
 import type { PlanRound, TournamentPlan } from "../app/api";
 import {
     eliminationLabel,
+    fairnessLabel,
+    matchesLabel,
+    planEntryLabel,
     planPreview,
     roundLabel,
     roundShapeLabel,
     roundTitle,
     roundsLabel,
     seatSourceLabel,
+    spreadLabel,
     tournamentStatusLabel,
 } from "../app/tournaments/labels";
 
@@ -135,6 +139,31 @@ describe("tournament labels", () => {
         expect(roundsLabel(21)).toBe("21 раунд");
         expect(roundsLabel(22)).toBe("22 раунда");
         expect(roundsLabel(111)).toBe("111 раундов");
+    });
+
+    it("pluralizes the match count of a listed shape", () => {
+        expect(matchesLabel(1)).toBe("1 матч");
+        expect(matchesLabel(3)).toBe("3 матча");
+        expect(matchesLabel(5)).toBe("5 матчей");
+        expect(matchesLabel(12)).toBe("12 матчей");
+        expect(matchesLabel(21)).toBe("21 матч");
+        expect(matchesLabel(22)).toBe("22 матча");
+        expect(matchesLabel(111)).toBe("111 матчей");
+        expect(planEntryLabel({ dominant_size: 4, tables: 3, stages: 2 })).toBe("3 матча · 2 раунда · столы по 4");
+    });
+
+    it("reads a spread with a comma and at most two decimals", () => {
+        expect(spreadLabel(1.3333334)).toBe("×1,33");
+        expect(spreadLabel(1.5)).toBe("×1,5");
+        expect(spreadLabel(2)).toBe("×2");
+    });
+
+    it("badges an exactly fair plan and states the spread of an unfair one", () => {
+        expect(fairnessLabel({ equal: true, spread: 1 })).toBe("равные шансы");
+        // The double-elimination best at 5 players: 26/25, which the badge rounds to ×1,04.
+        expect(fairnessLabel({ equal: false, spread: 1.04 })).toBe("шансы до ×1,04");
+        expect(fairnessLabel({ equal: false, spread: 1.3333334 })).toBe("шансы до ×1,33");
+        expect(fairnessLabel({ equal: false, spread: 2 })).toBe("шансы до ×2");
     });
 
     it("uses «раунд» as the only round term in the tournament UI", () => {

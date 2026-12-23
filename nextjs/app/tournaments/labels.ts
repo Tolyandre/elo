@@ -1,4 +1,10 @@
-import type { PlanRound, Tournament, TournamentPlan } from "@/app/api";
+import type {
+    BracketPlanFairness,
+    BracketPlanShape,
+    PlanRound,
+    Tournament,
+    TournamentPlan,
+} from "@/app/api";
 
 // Derived display names (ADR-26: round names are derived client-side from
 // track + index; no label is ever stored).
@@ -58,18 +64,55 @@ export function slotStatusLabel(status: "waiting" | "playing" | "completed"): st
     }
 }
 
+/** «5 раундов» — a count with the Russian plural forms of its noun. */
+function ruCount(count: number, one: string, few: string, many: string): string {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    const form = mod10 === 1 && mod100 !== 11 ? one
+        : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? few
+        : many;
+    return `${count} ${form}`;
+}
+
 /**
  * Chip label for a plan's schedule stage count: «1 раунд», «3 раунда»,
  * «5 раундов». A stage is one step of the schedule — the winners and losers
  * rounds that run at the same time count once, as the preview's columns do.
  */
 export function roundsLabel(count: number): string {
-    const mod10 = count % 10;
-    const mod100 = count % 100;
-    const form = mod10 === 1 && mod100 !== 11 ? "раунд"
-        : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "раунда"
-        : "раундов";
-    return `${count} ${form}`;
+    return ruCount(count, "раунд", "раунда", "раундов");
+}
+
+/**
+ * «1 матч», «3 матча», «5 матчей» — the tables a bracket schedules, with the
+ * Russian plural.
+ */
+export function matchesLabel(count: number): string {
+    return ruCount(count, "матч", "матча", "матчей");
+}
+
+/** «5 участников», «2 участника», «21 участник». */
+export function participantsLabel(count: number): string {
+    return ruCount(count, "участник", "участника", "участников");
+}
+
+/** An entry's line under its round chips: «3 матча · 2 раунда · столы по 4». */
+export function planEntryLabel(shape: BracketPlanShape): string {
+    return `${matchesLabel(shape.tables)} · ${roundsLabel(shape.stages)} · столы по ${shape.dominant_size}`;
+}
+
+/** A spread badge reads «×1,33»: the ru-RU number format, at most two decimals. */
+export function spreadLabel(spread: number): string {
+    return `×${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(spread)}`;
+}
+
+/**
+ * The fairness badge (ADR-44): «равные шансы» for an exactly fair plan,
+ * otherwise «шансы до ×1,33» — the best-off starting seat's title odds over
+ * the worst-off one's, under equal-strength players.
+ */
+export function fairnessLabel(fairness: Pick<BracketPlanFairness, "equal" | "spread">): string {
+    return fairness.equal ? "равные шансы" : `шансы до ${spreadLabel(fairness.spread)}`;
 }
 
 /** Provenance of an unresolved seat: «из стола 2, место 1». */

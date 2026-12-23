@@ -304,15 +304,13 @@ func (s *TournamentService) ChangeRegistration(ctx context.Context, tid, playerI
 	})
 }
 
-// ListBracketPlans enumerates the valid shapes for the current participant
-// count, pool and elimination family — a pure function, nothing stored
-// (ADR-26). Only meaningful in registration; the start action validates the
-// organizer's pick against a fresh run of the same enumeration.
-// ListBracketPlans enumerates the valid plans for the current participant
-// count and pool. The filter carries the shape picker's chip selection: the
-// families to explore (empty = both) plus the display filters applied before
-// the cap — the response is always the first DefaultPlanCap plans of the
-// current condition.
+// ListBracketPlans lists the valid bracket plans for the current participant
+// count and pool — a pure function, nothing stored (ADR-26, ADR-44). Only
+// meaningful in registration; the start action validates the organizer's pick
+// against a fresh run of the same enumeration. The filter carries the shape
+// picker's selection: the families to explore (empty = both), the list —
+// grouped, one fairness-ranked plan per shape by default, or the legacy list
+// of every plan with the display filters applied before the cap.
 func (s *TournamentService) ListBracketPlans(ctx context.Context, tid id.ID, filter bracket.PlanFilter) (bracket.Result, error) {
 	t, err := s.Queries.GetTournament(ctx, tid)
 	if err != nil {

@@ -12,6 +12,16 @@ func pool4() []GameCapacity { return []GameCapacity{{Min: 4, Max: 4}} }
 
 func pool2() []GameCapacity { return []GameCapacity{{Min: 2, Max: 2}} }
 
+// plansOf lists a result's plans in list order, without their shape and
+// fairness.
+func plansOf(res Result) []Plan {
+	out := make([]Plan, len(res.Plans))
+	for i := range res.Plans {
+		out[i] = res.Plans[i].Plan
+	}
+	return out
+}
+
 // trackLens returns the plan's winners and losers round counts.
 func trackLens(p Plan) (winners, losers int) {
 	for _, r := range p.Rounds {
@@ -29,7 +39,7 @@ func trackLens(p Plan) (winners, losers int) {
 // tables: 4 winners rounds, 6 losers rounds and the grand final.
 func classic16(t *testing.T) Plan {
 	t.Helper()
-	for _, p := range Enumerate(16, pool2(), EliminationDouble, 0).Plans {
+	for _, p := range plansOf(Enumerate(16, pool2(), EliminationDouble, 0)) {
 		if w, l := trackLens(p); w == 4 && l == 6 {
 			return p
 		}
@@ -56,7 +66,7 @@ func TestStageCount(t *testing.T) {
 	}
 	eight := EnumerateFiltered(16, pool2(), PlanFilter{Eliminations: []string{EliminationDouble}, RoundCounts: []int{8}}, 0)
 	sawClassic := false
-	for _, p := range eight.Plans {
+	for _, p := range plansOf(eight) {
 		if StageCount(p) != 8 {
 			t.Fatalf("8-stage filter leaked a %d-stage plan: %s", StageCount(p), describe(p))
 		}
@@ -73,7 +83,7 @@ func TestStageCount(t *testing.T) {
 	pools := [][]GameCapacity{pool2(), pool4(), {{Min: 3, Max: 4}}}
 	for _, pool := range pools {
 		for _, elim := range []string{EliminationSingle, EliminationDouble} {
-			for _, p := range EnumerateFiltered(16, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap).Plans {
+			for _, p := range plansOf(EnumerateFiltered(16, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap)) {
 				stages := StageCount(p)
 				if stages < 1 || stages > len(p.Rounds) {
 					t.Fatalf("%d/%v %s: %d stages for %d rounds: %s", 16, pool, elim, stages, len(p.Rounds), describe(p))
@@ -104,7 +114,7 @@ func TestEnumerateSingle8Pool4Flagship(t *testing.T) {
 	}
 	// The flagship plan (fewest rounds) heads the documented order; the other
 	// shapes follow.
-	p := res.Plans[0]
+	p := res.Plans[0].Plan
 	if err := p.Validate(); err != nil {
 		t.Fatalf("enumerated plan invalid: %v", err)
 	}
@@ -171,7 +181,7 @@ func TestEnumerateSingle2Needs2SeatGame(t *testing.T) {
 	if len(res.Plans) != 1 {
 		t.Fatalf("2 players with a 2-seat game must have exactly 1 plan, got %d", len(res.Plans))
 	}
-	p := res.Plans[0]
+	p := res.Plans[0].Plan
 	if len(p.Rounds) != 1 || p.Rounds[0].Track != TrackFinal || p.Rounds[0].Slots[0].SeatCount != 2 {
 		t.Fatalf("n=2 plan must be a single 2-seat grand final: %s", describe(p))
 	}
@@ -182,14 +192,14 @@ func TestEnumerateMixedSeatSets(t *testing.T) {
 	// offers 4+4+3.
 	res := Enumerate(8, []GameCapacity{{Min: 2, Max: 2}, {Min: 3, Max: 3}}, EliminationSingle, 0)
 	found332 := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		if fmt.Sprint(firstRoundSlots(p)) == "[3 3 2]" {
 			found332 = true
 		}
 	}
 	if !found332 {
 		var shapes []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			shapes = append(shapes, describe(p))
 		}
 		t.Fatalf("8/{{2,3}} must offer the 3+3+2 first round, got: %v", shapes)
@@ -197,14 +207,14 @@ func TestEnumerateMixedSeatSets(t *testing.T) {
 
 	res = Enumerate(11, []GameCapacity{{Min: 3, Max: 3}, {Min: 4, Max: 4}}, EliminationSingle, 0)
 	found443 := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		if fmt.Sprint(firstRoundSlots(p)) == "[4 4 3]" {
 			found443 = true
 		}
 	}
 	if !found443 {
 		var shapes []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			shapes = append(shapes, describe(p))
 		}
 		t.Fatalf("11/{{3,4}} must offer the 4+4+3 first round, got: %v", shapes)
@@ -226,7 +236,7 @@ func TestByeCostsOneRound(t *testing.T) {
 	for _, pool := range pools {
 		for n := 2; n <= 18; n++ {
 			for _, elim := range []string{EliminationSingle, EliminationDouble} {
-				for _, p := range EnumerateFiltered(n, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap).Plans {
+				for _, p := range plansOf(EnumerateFiltered(n, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap)) {
 					if err := p.Validate(); err != nil {
 						t.Fatalf("%d/%v %s: enumerated plan invalid: %v\n%s", n, pool, elim, err, describe(p))
 					}
@@ -267,7 +277,7 @@ func TestByeCostsOneRound(t *testing.T) {
 	if len(five.Plans) != 1 {
 		t.Fatalf("5/{{2}} single must offer exactly the classic bracket, got %d", len(five.Plans))
 	}
-	p := five.Plans[0]
+	p := five.Plans[0].Plan
 	if len(p.Rounds) != 3 || len(p.Rounds[0].Slots) != 1 || len(p.Rounds[1].Slots) != 2 ||
 		p.Rounds[0].Track != TrackWinners || p.Rounds[1].Track != TrackWinners || p.Rounds[2].Track != TrackFinal ||
 		planByeCount(p) != 3 {
@@ -290,19 +300,30 @@ func TestByeCostsOneRound(t *testing.T) {
 	}
 
 	// 18 on strictly 4-seat tables: four full tables strand two survivors no
-	// table seats, so round 1 opens two tables and the ten byes all play
-	// round 2. Fewer byes rank before fewer tables — the one-table,
-	// fourteen-bye bracket follows instead of leading.
-	res := Enumerate(18, pool4(), EliminationSingle, 2)
-	if len(res.Plans) != 2 {
+	// table seats, so round 1 opens fewer tables than fit — two, with the ten
+	// byes all playing round 2, or one, with fourteen. Every listed bracket
+	// keeps each bye exactly one round, and the list follows the ADR-44
+	// fairness key rather than compactness (the bye count is its last key but
+	// one).
+	res := Enumerate(18, pool4(), EliminationSingle, 0)
+	if len(res.Plans) < 2 {
 		t.Fatalf("18/{{4}} single must offer plans, got %d", len(res.Plans))
 	}
-	if first := res.Plans[0]; len(first.Rounds[0].Slots) != 2 || planByeCount(first) != 10 ||
-		len(first.Rounds[1].Slots) != 4 || first.Rounds[1].Track != TrackWinners {
-		t.Fatalf("18/{{4}} single must lead with two tables and ten byes playing round 2: %s", describe(first))
+	openings := map[int]bool{}
+	for i := range res.Plans {
+		en := &res.Plans[i]
+		opened := len(en.Plan.Rounds[0].Slots)
+		openings[opened] = true
+		if len(en.Plan.Rounds[1].Slots) != 4 || en.Plan.Rounds[1].Track != TrackWinners ||
+			planByeCount(en.Plan) != 18-4*opened {
+			t.Fatalf("18/{{4}} single: every bye must play a full winners round 2: %s", describe(en.Plan))
+		}
+		if i > 0 && !listKeyLess(&res.Plans[i-1], en) {
+			t.Fatalf("18/{{4}} single out of list order at %d:\n%s\n%s", i, describe(res.Plans[i-1].Plan), describe(en.Plan))
+		}
 	}
-	if second := res.Plans[1]; len(second.Rounds[0].Slots) != 1 || planByeCount(second) != 14 {
-		t.Fatalf("the fourteen-bye bracket must rank second: %s", describe(second))
+	if !openings[1] || !openings[2] {
+		t.Fatalf("18/{{4}} single must offer the one-table and the two-table openings: %v", openings)
 	}
 }
 
@@ -337,8 +358,8 @@ func TestStrictPool18Feasible(t *testing.T) {
 		if len(res.Plans) == 0 {
 			t.Fatalf("18/{{4}} %s must be feasible", elim)
 		}
-		if err := res.Plans[0].Validate(); err != nil {
-			t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(res.Plans[0]))
+		if err := res.Plans[0].Plan.Validate(); err != nil {
+			t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(res.Plans[0].Plan))
 		}
 	}
 }
@@ -354,7 +375,7 @@ func TestAdvanceBoundsUniform(t *testing.T) {
 			if len(res.Plans) == 0 {
 				t.Fatalf("8/%v/%s must be feasible", pool, elim)
 			}
-			for _, p := range res.Plans {
+			for _, p := range plansOf(res) {
 				if err := p.Validate(); err != nil {
 					t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(p))
 				}
@@ -380,7 +401,7 @@ func TestDouble8Pool2(t *testing.T) {
 		t.Fatalf("8/{{2}} double must be feasible")
 	}
 	classicFound := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		if err := p.Validate(); err != nil {
 			t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(p))
 		}
@@ -402,7 +423,7 @@ func TestDouble8Pool2(t *testing.T) {
 	}
 	if !classicFound {
 		var shapes []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			shapes = append(shapes, describe(p))
 		}
 		t.Fatalf("no plan seats all 8 in winners round 1: %v", shapes)
@@ -412,7 +433,7 @@ func TestDouble8Pool2(t *testing.T) {
 func TestDoubleMergeTakesLosersAndWinners(t *testing.T) {
 	res := Enumerate(8, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble, 0)
 	mergeFound := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		// Flat slot index ranges: winners slots first, then losers, then final
 		// (canonical round order).
 		flat := 0
@@ -471,16 +492,21 @@ func TestOrderingAndCap(t *testing.T) {
 	if full.Truncated {
 		t.Fatalf("8/{2,3,4} single must fit the default cap")
 	}
+	// The legacy list ranks by the ADR-44 key: exactly fair first, then the
+	// spread, then matches — no longer by compactness.
 	for i := 1; i < len(full.Plans); i++ {
-		if planKeyLess(newPlanKey(full.Plans[i]), newPlanKey(full.Plans[i-1])) {
-			t.Fatalf("plans not in documented order at %d:\n%s\n%s", i, describe(full.Plans[i-1]), describe(full.Plans[i]))
+		if !listKeyLess(&full.Plans[i-1], &full.Plans[i]) {
+			t.Fatalf("plans not in list order at %d:\n%s\n%s", i, describe(full.Plans[i-1].Plan), describe(full.Plans[i].Plan))
 		}
 	}
 	// The truncation keeps the head of the order.
 	for i := 0; i < len(res.Plans); i++ {
-		if res.Plans[i].CanonicalJSON() != full.Plans[i].CanonicalJSON() {
+		if res.Plans[i].Plan.CanonicalJSON() != full.Plans[i].Plan.CanonicalJSON() {
 			t.Fatalf("capped list must be the ordered head")
 		}
+	}
+	if first := full.Plans[0]; !first.Fairness.Equal {
+		t.Fatalf("the head of a list with fair plans must be fair: %+v %s", first.Fairness, describe(first.Plan))
 	}
 	if res := Enumerate(8, pool4(), EliminationSingle, 0); res.Cap != DefaultPlanCap {
 		t.Fatalf("cap<=0 must default to %d, got %d", DefaultPlanCap, res.Cap)
@@ -491,7 +517,7 @@ func TestEnumeratorDeterministic(t *testing.T) {
 	run := func() []string {
 		res := Enumerate(10, []GameCapacity{{Min: 2, Max: 2}, {Min: 3, Max: 3}}, EliminationDouble, 0)
 		var out []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			out = append(out, p.CanonicalJSON())
 		}
 		return out
@@ -514,7 +540,7 @@ func TestDouble2RematchFinal(t *testing.T) {
 	if len(res.Plans) != 1 {
 		t.Fatalf("2/{{2}} double must have exactly 1 plan, got %d", len(res.Plans))
 	}
-	p := res.Plans[0]
+	p := res.Plans[0].Plan
 	if len(p.Rounds) != 2 ||
 		p.Rounds[0].Track != TrackWinners || p.Rounds[0].Slots[0].SeatCount != 2 ||
 		p.Rounds[1].Track != TrackFinal || p.Rounds[1].Slots[0].SeatCount != 2 {
@@ -560,7 +586,7 @@ func TestDoubleTraditionalFlow(t *testing.T) {
 		if len(res.Plans) == 0 {
 			t.Fatalf("%d/%v double must be feasible", tc.n, tc.pool)
 		}
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			if err := p.Validate(); err != nil {
 				t.Fatalf("enumerated plan invalid: %v\n%s", err, describe(p))
 			}
@@ -631,7 +657,7 @@ func TestDouble8Pool2ClassicGrandFinal(t *testing.T) {
 		t.Fatalf("8/{{2}} double must be feasible")
 	}
 	classic := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		final := p.Rounds[len(p.Rounds)-1]
 		if len(final.Slots) != 1 || final.Slots[0].SeatCount != 2 {
 			continue
@@ -663,7 +689,7 @@ func TestDouble8Pool2ClassicGrandFinal(t *testing.T) {
 	}
 	if !classic {
 		var shapes []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			shapes = append(shapes, describe(p))
 		}
 		t.Fatalf("no 8/{{2}} plan ends WB place-1 vs LB place-1: %v", shapes)
@@ -711,9 +737,9 @@ func TestOffersPlanBeyondUnfilteredHead(t *testing.T) {
 	// exactly the depth a filtered view (cap applied after the filters)
 	// surfaces when earlier-ranked plans are filtered away.
 	const rank = DefaultPlanCap + 50
-	deep := Enumerate(18, pool34, EliminationDouble, rank).Plans[rank-1]
+	deep := Enumerate(18, pool34, EliminationDouble, rank).Plans[rank-1].Plan
 	head := Enumerate(18, pool34, EliminationDouble, DefaultPlanCap)
-	for _, p := range head.Plans {
+	for _, p := range plansOf(head) {
 		if p.CanonicalJSON() == deep.CanonicalJSON() {
 			t.Fatalf("expected the picked plan beyond the unfiltered head of %d", DefaultPlanCap)
 		}
@@ -735,11 +761,11 @@ func TestOffersPlanBeyondUnfilteredHead(t *testing.T) {
 	}
 
 	// Sanity: the documented shapes stay offerable.
-	if !OffersPlan(8, pool4(), EliminationSingle, Enumerate(8, pool4(), EliminationSingle, 1).Plans[0]) {
+	if !OffersPlan(8, pool4(), EliminationSingle, Enumerate(8, pool4(), EliminationSingle, 1).Plans[0].Plan) {
 		t.Fatalf("the 8/{{4}} single flagship must be offered")
 	}
 	if !OffersPlan(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble,
-		Enumerate(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble, 1).Plans[0]) {
+		Enumerate(2, []GameCapacity{{Min: 2, Max: 2}}, EliminationDouble, 1).Plans[0].Plan) {
 		t.Fatalf("the n=2 rematch plan must be offered")
 	}
 }
@@ -750,7 +776,7 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	// No family filter: plans of both families interleave, facets cover both.
 	both := EnumerateFiltered(8, pool, PlanFilter{}, DefaultPlanCap)
 	sawSingle, sawDouble := false, false
-	for _, p := range both.Plans {
+	for _, p := range plansOf(both) {
 		switch p.Elimination {
 		case EliminationSingle:
 			sawSingle = true
@@ -778,7 +804,7 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	if len(dbl.Plans) == 0 || len(dbl.Plans) > 2 {
 		t.Fatalf("family-filtered cap must bound the list, got %d", len(dbl.Plans))
 	}
-	for _, p := range dbl.Plans {
+	for _, p := range plansOf(dbl) {
 		if p.Elimination != EliminationDouble {
 			t.Fatalf("family filter leaked a %s plan", p.Elimination)
 		}
@@ -793,7 +819,7 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	if len(r2.Plans) == 0 {
 		t.Fatalf("2-stage plans must exist for 8/{2,3}")
 	}
-	for _, p := range r2.Plans {
+	for _, p := range plansOf(r2) {
 		if StageCount(p) != 2 {
 			t.Fatalf("round-count filter leaked: %s", describe(p))
 		}
@@ -807,7 +833,7 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	if len(sh.Plans) == 0 {
 		t.Fatalf("3+3+2 first-round plans must exist")
 	}
-	for _, p := range sh.Plans {
+	for _, p := range plansOf(sh) {
 		if FirstShapeOf(p) != "3+3+2" {
 			t.Fatalf("shape filter leaked %s", FirstShapeOf(p))
 		}
@@ -826,7 +852,7 @@ func TestEnumerateFilteredChips(t *testing.T) {
 	if len(with.Plans) == 0 {
 		t.Fatalf("5/{{3,4}} must be feasible with byes")
 	}
-	for _, p := range with.Plans {
+	for _, p := range plansOf(with) {
 		if !planHasByes(p) {
 			t.Fatalf("byes filter leaked a plan without byes")
 		}
@@ -861,7 +887,7 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 	if len(p1.Plans) == 0 {
 		t.Fatalf("advance-1 plans must exist for 8/{2,3}")
 	}
-	for _, p := range p1.Plans {
+	for _, p := range plansOf(p1) {
 		for _, r := range p.Rounds[:len(p.Rounds)-1] {
 			if r.Advance != 1 {
 				t.Fatalf("advance filter leaked advance %d: %s", r.Advance, describe(p))
@@ -881,8 +907,8 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 		t.Fatalf("8/{2,4} single must fit the default cap")
 	}
 	var p2Plan *Plan
-	for i := range all24.Plans {
-		p := &all24.Plans[i]
+	for i := range plansOf(all24) {
+		p := &all24.Plans[i].Plan
 		uniform := true
 		for _, r := range p.Rounds[:len(p.Rounds)-1] {
 			if r.Advance != 2 {
@@ -900,7 +926,7 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 	}
 	p2 := EnumerateFiltered(8, pool24, PlanFilter{Eliminations: []string{EliminationSingle}, Advances: []int{2}}, 0)
 	kept := false
-	for _, p := range p2.Plans {
+	for _, p := range plansOf(p2) {
 		for _, r := range p.Rounds[:len(p.Rounds)-1] {
 			if r.Advance != 2 {
 				t.Fatalf("advance filter leaked advance %d: %s", r.Advance, describe(p))
@@ -927,12 +953,12 @@ func TestAdvanceAndRematchFilters(t *testing.T) {
 		t.Fatalf("rematch selections must partition the space: %d + %d != %d",
 			len(without.Plans), len(with.Plans), len(all.Plans))
 	}
-	for _, p := range without.Plans {
+	for _, p := range plansOf(without) {
 		if planHasRematches(p) {
 			t.Fatalf("without-rematches leaked: %s", describe(p))
 		}
 	}
-	for _, p := range with.Plans {
+	for _, p := range plansOf(with) {
 		if !planHasRematches(p) {
 			t.Fatalf("with-rematches leaked: %s", describe(p))
 		}
@@ -1029,7 +1055,7 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 		if len(res.Plans) == 0 {
 			t.Fatalf("%d/%v %s must be feasible", tc.n, tc.pool, tc.elim)
 		}
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			if err := p.Validate(); err != nil {
 				t.Fatalf("%d/%v %s: enumerated plan invalid: %v\n%s", tc.n, tc.pool, tc.elim, err, describe(p))
 			}
@@ -1043,7 +1069,7 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 	// meet at one 4-seat grand final.
 	res := Enumerate(6, pool34, EliminationSingle, 0)
 	allFour := false
-	for _, p := range res.Plans {
+	for _, p := range plansOf(res) {
 		if len(p.Rounds) == 2 && p.Rounds[0].Advance == 2 && len(p.Rounds[0].Slots) == 2 &&
 			p.Rounds[1].Slots[0].SeatCount == 4 {
 			allFour = true
@@ -1051,7 +1077,7 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 	}
 	if !allFour {
 		var shapes []string
-		for _, p := range res.Plans {
+		for _, p := range plansOf(res) {
 			shapes = append(shapes, describe(p))
 		}
 		t.Fatalf("6/{{3,4}} single must seat all four round-1 winners in the final: %v", shapes)
@@ -1066,7 +1092,7 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 	if len(six.Plans) == 0 {
 		t.Fatalf("6/{{2}} single must be feasible — two tables and two byes")
 	}
-	for _, p := range six.Plans {
+	for _, p := range plansOf(six) {
 		if bad := planSkipViolations(p); len(bad) > 0 {
 			t.Fatalf("6/{{2}} single: skipped rounds %v:\n%s", bad, describe(p))
 		}
@@ -1078,8 +1104,8 @@ func TestWinnersNeverSkipARound(t *testing.T) {
 	if len(seven.Plans) == 0 {
 		t.Fatalf("7/{{2}} single must be feasible (round-1 bye)")
 	}
-	if bad := planSkipViolations(seven.Plans[0]); len(bad) > 0 {
-		t.Fatalf("7/{{2}} single: skipped rounds %v:\n%s", bad, describe(seven.Plans[0]))
+	if bad := planSkipViolations(seven.Plans[0].Plan); len(bad) > 0 {
+		t.Fatalf("7/{{2}} single: skipped rounds %v:\n%s", bad, describe(seven.Plans[0].Plan))
 	}
 
 	// The exact reported repro — a round-1 runner-up skips round 2 and
@@ -1112,7 +1138,7 @@ func TestDrawSeatsMatchParticipants(t *testing.T) {
 		for n := 2; n <= 13; n++ {
 			for _, elim := range []string{EliminationSingle, EliminationDouble} {
 				res := EnumerateFiltered(n, pool, PlanFilter{Eliminations: []string{elim}}, DefaultPlanCap)
-				for _, p := range res.Plans {
+				for _, p := range plansOf(res) {
 					drawn, byes := 0, 0
 					for _, r := range p.Rounds {
 						for _, s := range r.Slots {

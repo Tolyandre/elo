@@ -312,7 +312,9 @@ func TestTournament_StartByeRemainder(t *testing.T) {
 	}
 	var listed struct {
 		Data struct {
-			Plans []json.RawMessage `json:"plans"`
+			Plans []struct {
+				Plan json.RawMessage `json:"plan"`
+			} `json:"plans"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &listed); err != nil {
@@ -325,7 +327,7 @@ func TestTournament_StartByeRemainder(t *testing.T) {
 	// Regression guard for the start draw: draw + bye seats must number the
 	// participant count exactly (this start used to panic with index out of
 	// range when seat provenance drifted).
-	w = doJSON(t, router, http.MethodPost, "/tournaments/"+short(tid)+"/start", admin, fmt.Sprintf(`{"plan":%s}`, listed.Data.Plans[0]))
+	w = doJSON(t, router, http.MethodPost, "/tournaments/"+short(tid)+"/start", admin, fmt.Sprintf(`{"plan":%s}`, listed.Data.Plans[0].Plan))
 	if w.Code != http.StatusOK {
 		t.Fatalf("start: %d %s", w.Code, w.Body.String())
 	}
@@ -627,8 +629,8 @@ func TestTournament_WBLBRunWithMerge(t *testing.T) {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
 
-	// The plans endpoint offers double-elimination shapes; take the head
-	// (fewest rounds) and submit it verbatim.
+	// The plans endpoint offers one double-elimination plan per shape; take
+	// the first that actually runs the losers track and submit it verbatim.
 	w := doJSON(t, router, http.MethodGet, "/tournaments/"+short(tid)+"/bracket-plans", admin, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("plans: %d %s", w.Code, w.Body.String())
@@ -640,18 +642,18 @@ func TestTournament_WBLBRunWithMerge(t *testing.T) {
 	if len(plans.Data.Plans) == 0 {
 		t.Fatalf("no plans offered")
 	}
-	// Take the first plan that actually runs the losers track (the
-	// fewest-rounds head may be the valid pause-the-LB-forever variant).
+	// The first entry with a losers track (the list leads with the shortest
+	// shapes, which may pause the losers bracket forever).
 	var chosen map[string]any
 	for _, p := range plans.Data.Plans {
 		hasLosers := false
-		for _, r := range p.Rounds {
+		for _, r := range p.Plan.Rounds {
 			if r.Track == "losers" {
 				hasLosers = true
 			}
 		}
 		if hasLosers {
-			chosen = mustPlanMap(t, p)
+			chosen = mustPlanMap(t, p.Plan)
 			break
 		}
 	}

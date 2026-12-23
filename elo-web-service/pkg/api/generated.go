@@ -972,6 +972,24 @@ func (e TournamentsBracketPlanFacetsEliminations) Valid() bool {
 	}
 }
 
+// Defines values for TournamentsBracketPlanFacetsFairEliminations.
+const (
+	TournamentsBracketPlanFacetsFairEliminationsDouble TournamentsBracketPlanFacetsFairEliminations = "double"
+	TournamentsBracketPlanFacetsFairEliminationsSingle TournamentsBracketPlanFacetsFairEliminations = "single"
+)
+
+// Valid indicates whether the value is a known member of the TournamentsBracketPlanFacetsFairEliminations enum.
+func (e TournamentsBracketPlanFacetsFairEliminations) Valid() bool {
+	switch e {
+	case TournamentsBracketPlanFacetsFairEliminationsDouble:
+		return true
+	case TournamentsBracketPlanFacetsFairEliminationsSingle:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListArenasParamsKind.
 const (
 	Camps       ListArenasParamsKind = "camps"
@@ -1572,15 +1590,71 @@ type BracketElimination string
 // BracketStatus defines model for Bracket.Status.
 type BracketStatus string
 
+// BracketPlanEntry One line of the plan list: the plan, its shape and its fairness (ADR-44). In the default list one entry stands for every plan of its shape.
+type BracketPlanEntry struct {
+	// Fairness The plan's quality under equal-strength players (ADR-44). The title odds are a path sum over the bracket; `spread` is the best-off starting seat's odds over the worst-off one's.
+	Fairness BracketPlanFairness `json:"fairness"`
+
+	// Plan A complete, pre-computed bracket shape: every round, every slot, every seat's provenance. Game-free and id-free — the server assigns a pool-fitting game to every slot at start.
+	Plan TournamentPlan `json:"plan"`
+
+	// Shape What the organizer picks with: the dominant table size and the number of matches. A shape is (family, dominant size, matches).
+	Shape BracketPlanShape `json:"shape"`
+}
+
+// BracketPlanFairness The plan's quality under equal-strength players (ADR-44). The title odds are a path sum over the bracket; `spread` is the best-off starting seat's odds over the worst-off one's.
+type BracketPlanFairness struct {
+	Byes int `json:"byes"`
+
+	// ConstantAdvance One advance count outside the grand final.
+	ConstantAdvance bool `json:"constant_advance"`
+
+	// Equal Every starting seat has the same title odds.
+	Equal bool `json:"equal"`
+
+	// FixedWin Every title path wins the same number of tables.
+	FixedWin bool `json:"fixed_win"`
+
+	// HasRematches Some slot seats two or more players from the same previous-round slot — tablemates who play together again right away.
+	HasRematches bool `json:"has_rematches"`
+
+	// Spread Max seat odds / min seat odds: ×1.00 is fair, ×2 means some seats have twice the champion chance of others. Exactly 1 when `equal`.
+	Spread float32 `json:"spread"`
+
+	// TableTypes Distinct (seat count, advance) pairs outside the grand final.
+	TableTypes int `json:"table_types"`
+
+	// WinsMax Tables won along the longest title path.
+	WinsMax int `json:"wins_max"`
+
+	// WinsMin Tables won along the shortest title path.
+	WinsMin int `json:"wins_min"`
+}
+
+// BracketPlanShape What the organizer picks with: the dominant table size and the number of matches. A shape is (family, dominant size, matches).
+type BracketPlanShape struct {
+	// DominantSize The most frequent seat count over all slots; ties go to the first round's size when it is among them, otherwise to the larger.
+	DominantSize int `json:"dominant_size"`
+
+	// Stages The schedule length in stages: the rounds that can run at the same time count once, as the bracket view's columns do.
+	Stages int `json:"stages"`
+
+	// Tables The number of matches — the tables the bracket schedules.
+	Tables int `json:"tables"`
+}
+
 // BracketPlansResponse defines model for BracketPlansResponse.
 type BracketPlansResponse struct {
 	Data struct {
+		// Cap The legacy list's cap; the default list ignores it.
 		Cap int `json:"cap"`
 
-		// Facets The option space of the explored elimination families, ignoring the display filters and the cap — the shape picker's chip options.
-		Facets    TournamentsBracketPlanFacets `json:"facets"`
-		Plans     []TournamentPlan             `json:"plans"`
-		Truncated bool                         `json:"truncated"`
+		// Facets The option space of the explored elimination families — the shape picker's chip options. `fair_eliminations`, `table_sizes` and `match_counts` describe the listed entries in both lists; the rest describe every plan of the explored families, ignoring the display filters and the cap, so chips never lose options.
+		Facets TournamentsBracketPlanFacets `json:"facets"`
+		Plans  []BracketPlanEntry           `json:"plans"`
+
+		// Truncated A search budget cut a family's search (or, in the legacy list, the cap cut the list): shapes with more matches than the longest entry may be missing.
+		Truncated bool `json:"truncated"`
 	} `json:"data"`
 	Status string `json:"status"`
 }
@@ -3068,7 +3142,7 @@ type TenantsTenantArenaMembershipMode string
 // TenantsTenantTournamentsOpenness Whether tournament registration is restricted to members.
 type TenantsTenantTournamentsOpenness string
 
-// TournamentsBracketPlanFacets The option space of the explored elimination families, ignoring the display filters and the cap — the shape picker's chip options.
+// TournamentsBracketPlanFacets The option space of the explored elimination families — the shape picker's chip options. `fair_eliminations`, `table_sizes` and `match_counts` describe the listed entries in both lists; the rest describe every plan of the explored families, ignoring the display filters and the cap, so chips never lose options.
 type TournamentsBracketPlanFacets struct {
 	// Advances Distinct per-round advance values across those plans (a plan may mix values between rounds), sorted ascending.
 	Advances []int `json:"advances"`
@@ -3080,6 +3154,9 @@ type TournamentsBracketPlanFacets struct {
 	// Eliminations Families that yielded plans, sorted.
 	Eliminations []TournamentsBracketPlanFacetsEliminations `json:"eliminations"`
 
+	// FairEliminations Families with an exactly fair shape among the entries, sorted. Empty when no fair shape exists.
+	FairEliminations []TournamentsBracketPlanFacetsFairEliminations `json:"fair_eliminations"`
+
 	// FirstShapes First-round table shapes (e.g. "4+4"), sorted.
 	FirstShapes []string `json:"first_shapes"`
 	HasByes     bool     `json:"has_byes"`
@@ -3087,12 +3164,21 @@ type TournamentsBracketPlanFacets struct {
 	// HasRematches Some plan seats players from the same previous-round slot together in a next-round slot.
 	HasRematches bool `json:"has_rematches"`
 
+	// MatchCounts Match counts of the entries, sorted ascending.
+	MatchCounts []int `json:"match_counts"`
+
 	// RoundCounts Schedule stage counts across those plans (the rounds that can run at the same time count once), sorted ascending.
 	RoundCounts []int `json:"round_counts"`
+
+	// TableSizes Dominant table sizes of the entries, sorted ascending.
+	TableSizes []int `json:"table_sizes"`
 }
 
 // TournamentsBracketPlanFacetsEliminations defines model for TournamentsBracketPlanFacets.Eliminations.
 type TournamentsBracketPlanFacetsEliminations string
+
+// TournamentsBracketPlanFacetsFairEliminations defines model for TournamentsBracketPlanFacets.FairEliminations.
+type TournamentsBracketPlanFacetsFairEliminations string
 
 // ListArenasParams defines parameters for ListArenas.
 type ListArenasParams struct {
@@ -3619,22 +3705,25 @@ type CreateTenantMatchJSONBody struct {
 
 // ListTournamentBracketPlansParams defines parameters for ListTournamentBracketPlans.
 type ListTournamentBracketPlansParams struct {
+	// Grouped The default list — one plan per shape, fairness-ranked; `false` returns the legacy list of every plan with the display filters and the cap below.
+	Grouped *bool `form:"grouped,omitempty" json:"grouped,omitempty"`
+
 	// Elimination Families to explore; repeated for several; absent = both
 	Elimination *[]ListTournamentBracketPlansParamsElimination `form:"elimination,omitempty" json:"elimination,omitempty"`
 
-	// Rounds Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages.
+	// Rounds Legacy list only (`grouped=false`). Schedule stage counts to keep; repeated for several; absent = all. A stage is one step of the schedule — the rounds that can run at the same time count once, exactly as the bracket view's columns do. For single elimination it equals the number of rounds; the classic 16-player double elimination is 11 rounds in 8 stages.
 	Rounds *[]int `form:"rounds,omitempty" json:"rounds,omitempty"`
 
-	// Byes Keep only plans with/without bye seats; absent = any
+	// Byes Legacy list only. Keep only plans with/without bye seats; absent = any
 	Byes *ListTournamentBracketPlansParamsByes `form:"byes,omitempty" json:"byes,omitempty"`
 
-	// FirstShapes First-round table shapes to keep (e.g. "4+4"); repeated; absent = all
+	// FirstShapes Legacy list only. First-round table shapes to keep (e.g. "4+4"); repeated; absent = all
 	FirstShapes *[]string `form:"first_shapes,omitempty" json:"first_shapes,omitempty"`
 
-	// Advances Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all
+	// Advances Legacy list only. Per-round advance counts to keep — a plan matches when every of its rounds except the last one advances exactly a listed number of players per slot (the champion round always advances the single winner); repeated for several; absent = all
 	Advances *[]int `form:"advances,omitempty" json:"advances,omitempty"`
 
-	// Rematches Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any
+	// Rematches Legacy list only. Keep only plans where a next-round slot may seat several players from the same previous-round slot (with — an immediate rematch of tablemates is possible), or only plans where every slot takes its players from different previous-round slots (without); absent = any
 	Rematches *ListTournamentBracketPlansParamsRematches `form:"rematches,omitempty" json:"rematches,omitempty"`
 }
 
@@ -5013,7 +5102,7 @@ type ServerInterface interface {
 	// GetTournamentBracket The full bracket (public)
 	// (GET /tournaments/{id}/bracket)
 	GetTournamentBracket(c *gin.Context, id string)
-	// ListTournamentBracketPlans Enumerate the valid bracket shapes for the current participant count and pool
+	// ListTournamentBracketPlans List the bracket shapes for the current participant count and pool
 	// (GET /tournaments/{id}/bracket-plans)
 	ListTournamentBracketPlans(c *gin.Context, id string, params ListTournamentBracketPlansParams)
 	// CancelTournament Cancel the tournament (organizer)
@@ -7331,6 +7420,14 @@ func (siw *ServerInterfaceWrapper) ListTournamentBracketPlans(c *gin.Context) {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListTournamentBracketPlansParams
+
+	// ------------- Optional query parameter "grouped" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "grouped", c.Request.URL.Query(), &params.Grouped, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter grouped: %w", err), http.StatusBadRequest)
+		return
+	}
 
 	// ------------- Optional query parameter "elimination" -------------
 
@@ -14483,7 +14580,7 @@ type StrictServerInterface interface {
 	// GetTournamentBracket The full bracket (public)
 	// (GET /tournaments/{id}/bracket)
 	GetTournamentBracket(ctx context.Context, request GetTournamentBracketRequestObject) (GetTournamentBracketResponseObject, error)
-	// ListTournamentBracketPlans Enumerate the valid bracket shapes for the current participant count and pool
+	// ListTournamentBracketPlans List the bracket shapes for the current participant count and pool
 	// (GET /tournaments/{id}/bracket-plans)
 	ListTournamentBracketPlans(ctx context.Context, request ListTournamentBracketPlansRequestObject) (ListTournamentBracketPlansResponseObject, error)
 	// CancelTournament Cancel the tournament (organizer)

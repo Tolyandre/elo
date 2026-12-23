@@ -11,20 +11,30 @@ bracket's columns do — not the sum of both brackets' rounds. The classic
 16-player double elimination is 11 rounds in 8 stages. (The original count
 summed winners + losers + final: a number no bracket vocabulary uses, and
 not even monotone in duration — a 9-round plan could outlast an 11-round
-one.) The plan list's order still counts every round: it is a compactness
-order, not a length.
+one.) The legacy plan list's order still counts every round: it is a
+compactness order, not a length. (Since ADR-44 that is the order of the
+legacy list only; the default list orders by fairness and then by matches.)
 
 Amended (fair byes): **a bye costs exactly one round.** The first round's
 remainder plays the very next winners round — nobody skips two rounds and
 starts in the third — and to keep a fair bracket in reach, the first round
 may open fewer tables than fit (the classic bracket's padding; see Bracket
-shape enumeration). Plans order by fewer byes before fewer tables.
+shape enumeration). The legacy list orders by fewer byes before fewer
+tables.
 
-Revised by ADR-44 (**decided, pending implementation**): the plan list
-becomes fairness-ranked with one plan per shape, and the enumerator a
-two-pass directed search. Until ADR-44 ships this document describes the
-running behaviour; its Bracket shape enumeration, API surface and UI plan
-are the sections it replaces.
+Revised by ADR-44 (**shipped**): the plan list is fairness-ranked with one
+plan per shape, and the enumerator a two-pass directed search. ADR-44
+supersedes the end of Bracket shape enumeration (plans) — the plan list and
+the start check — the `bracket-plans` line of API surface and the shape
+picker of UI plan. This document still describes what that change kept:
+the plan document, the rounds, byes and advances, the slot play and the
+lifecycle, and the **legacy list** (`grouped=false`: every plan, the chip
+filters, the cap). Three statements below are no longer true of the running
+code and are marked where they stand: the grand final is now offered as soon
+as the losers bracket is resolved and the merged field fits one table,
+whether or not the winners bracket could seat another round; the default
+list orders by fairness, not compactness; and the submitted plan is checked
+against the same two passes as the lists.
 
 Revises ADR-04 (which ADR-27 supersedes: camps are arenas now, and
 `tournaments` means brackets only). Backend first; the UI plan is part of
@@ -246,7 +256,9 @@ the traditional grand final and is offered only when the WB is finished (its
 survivors can no longer form a valid round alone) **and** the LB is down to
 its winner set: every LB pool member has won at least one LB round, or the
 pool is a single player (the LB winner by waiting — the n=2 rematch, where
-no LB round can exist). An unplayed WB drop never skips the losers bracket
+no LB round can exist). *(Relaxed by ADR-44: the merge is now offered as
+soon as the LB is resolved and the merged field fits one pool table,
+whether or not the WB could seat another round.)* An unplayed WB drop never skips the losers bracket
 into the grand final: if the LB could never seat its drops, the branch
 dead-ends and no plan is offered for that shape; the same applies when the
 merged field fits no single pool table — a multi-round final track is not
@@ -255,6 +267,10 @@ LB players are ordinary participants; there is no bracket reset and no WB
 privilege — one loss eliminates everyone. Because LB rounds may pause and
 wait for the next WB drop, both "run LB now" and "run WB next" branches are
 explored.
+
+*(Since ADR-44 the paragraph below describes the legacy list,
+`grouped=false`. The default list is one plan per shape, fairness-ranked,
+with no display filters; ADR-44 §API.)*
 
 The plan list is a pure function of `(participant count, game pool, families
 + chip filters)` — nothing is stored per plan. **Both families are offered
@@ -275,11 +291,17 @@ deterministically (fewer rounds first — every round of the plan, both
 brackets counted: a compactness order, not the schedule length — then fewer
 byes, then fewer tables, then larger slots), truncated for pathological
 explosions (wide pools, large n; the cap and truncation flag are part of the
-response). The organizer can tweak the pool and refetch.
+response). The organizer can tweak the pool and refetch. *(Two details
+changed with ADR-44: the order within exact ties is decided by the plan's
+byte signature rather than its canonical JSON — the same equality — and the
+response's facets gained `fair_eliminations`, `table_sizes` and
+`match_counts`, which describe the listed plans.)*
 
 **Start.** `POST /tournaments/{id}/start` takes the chosen plan, validates
 it against a fresh enumeration of the plan's own family (the submitted plan
-must be one the server would have offered — no hand-forged structures),
+must be one the server would have offered — no hand-forged structures;
+since ADR-44 the check runs the same two passes as the lists and then the
+legacy search, so a plan only the legacy list offers still starts),
 stores it verbatim in `plan`, stamps the plan's family onto
 `tournaments.elimination` (NULL until then), generates all rounds, slots and
 seats in one transaction, assigns a pool-fitting game to every slot, and
@@ -514,7 +536,9 @@ are gone (ADR-27). `AdjustTournamentSlot` takes only `game_id`.
     PUT    /tournaments/{id}                                  editor — pool, deadline, name while registration
     GET    /tournaments/{id}/bracket-plans                    editor — valid shapes for current n & pool;
                                                               query: elimination, rounds, byes, first_shapes,
-                                                                     promotes, rematches (chips)
+                                                                     advances, rematches (chips);
+                                                              grouped=false — the legacy list of every plan (ADR-44);
+                                                              the default is one plan per shape, fairness-ranked
     POST   /tournaments/{id}/start                            editor — body: chosen plan; closes registration
     POST   /tournaments/{id}/cancel                           editor (also automatic on deadline)
     GET    /tournaments/{id}/bracket                          public — full bracket DTO
@@ -589,6 +613,11 @@ Feeds from the tournaments context (already preloaded for the match form).
   (Сетка / Раунды / Продвижение / Баи / Первый раунд / Повторы) travel as
   query parameters and the facets response drives the chip options. Pool
   edits refetch the plan list — the UI makes that dependency visible.
+  *(Revised by ADR-44: the default picker is three rows — Сетка / Столы /
+  Матчи — over one plan per shape, each option with its match count, round
+  count and a fairness badge, filtered client-side; the six rows above are
+  the legacy list behind «Ещё фильтры» and still travel as query
+  parameters.)*
 - `running`: slot adjustments (game dropdown where the server allows), the
   **ruling dialog** (ordered promotion pick from current standings),
   attach/detach match dialogs, «Отменить турнир» with confirmation.

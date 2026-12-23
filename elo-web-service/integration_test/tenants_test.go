@@ -1536,14 +1536,16 @@ func TestTenants_TournamentWinnerMarketInTenantArena(t *testing.T) {
 	}
 	var plans struct {
 		Data struct {
-			Plans []json.RawMessage `json:"plans"`
+			Plans []struct {
+				Plan json.RawMessage `json:"plan"`
+			} `json:"plans"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &plans); err != nil || len(plans.Data.Plans) == 0 {
 		t.Fatalf("decode plans: %v (%d plans)", err, len(plans.Data.Plans))
 	}
 	w = doJSON(t, router, http.MethodPost, "/tournaments/"+tid.String()+"/start", admin,
-		fmt.Sprintf(`{"plan": %s}`, plans.Data.Plans[0]))
+		fmt.Sprintf(`{"plan": %s}`, plans.Data.Plans[0].Plan))
 	if w.Code != http.StatusOK {
 		t.Fatalf("start: %d %s", w.Code, w.Body.String())
 	}

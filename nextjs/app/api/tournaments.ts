@@ -3,6 +3,7 @@
 import { client, unwrap, newId } from "./client";
 import type {
     Bracket,
+    BracketPlanEntry,
     BracketPlanFacets,
     Tournament,
     TournamentGame,
@@ -49,27 +50,44 @@ export async function unregisterFromTournamentPromise(id: Base58ID) {
 }
 
 export interface BracketPlanFilters {
+    /**
+     * `false` returns the legacy list — every plan, with the display filters
+     * below. The default list shows the best plan of each shape, ranked by
+     * fairness (ADR-44), and takes no display filters.
+     */
+    grouped?: boolean;
+    /** Families to explore; absent = both. Applies to both lists. */
     elimination?: ("single" | "double")[];
+    /** Legacy list only. Schedule stage counts to keep; absent = all. */
     rounds?: number[];
+    /** Legacy list only. Keep only plans with/without bye seats; absent = any. */
     byes?: "with" | "without";
+    /** Legacy list only. First-round table shapes to keep (e.g. "4+4"); absent = all. */
     first_shapes?: string[];
-    /** Per-round advance counts; every non-final round must be listed. */
+    /** Legacy list only. Per-round advance counts; every non-final round must be listed. */
     advances?: number[];
-    /** Whether a next-round slot may seat players of one previous-round slot together. */
+    /** Legacy list only. Whether a next-round slot may seat players of one previous-round slot together. */
     rematches?: "with" | "without";
 }
 
-export async function getTournamentBracketPlansPromise(id: Base58ID, filters: BracketPlanFilters = {}): Promise<{
-    plans: TournamentPlan[];
+/** One page of the bracket-plan list: the entries in list order and the facets of the explored families. */
+export interface BracketPlansPage {
+    /** The best plan of each shape, or every plan up to `cap` in the legacy list. */
+    plans: BracketPlanEntry[];
+    /** A search budget cut a family's search (the legacy list: the cap cut the list) — longer shapes may be missing. */
     truncated: boolean;
+    /** The legacy list's cap; the default list ignores it. */
     cap: number;
     facets: BracketPlanFacets;
-}> {
+}
+
+export async function getTournamentBracketPlansPromise(id: Base58ID, filters: BracketPlanFilters = {}): Promise<BracketPlansPage> {
     return (await unwrap(client.GET("/tournaments/{id}/bracket-plans", {
         params: { path: { id }, query: filters },
     }))).data;
 }
 
+/** Starts the tournament with a listed entry's plan (ADR-44) — the server offers only plans it would list itself. */
 export async function startTournamentPromise(id: Base58ID, plan: TournamentPlan) {
     await unwrap(client.POST("/tournaments/{id}/start", { params: { path: { id } }, body: { plan } }));
 }

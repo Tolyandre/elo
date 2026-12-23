@@ -150,8 +150,14 @@ func (s *StrictServer) changeRegistration(ctx context.Context, rawID string, joi
 	}
 }
 
+// ListTournamentBracketPlans serves the shape picker's list. The default is
+// the fairness-ranked list with one plan per shape (ADR-44); `grouped=false`
+// is the legacy list, where the display filters and the cap apply.
 func (s *StrictServer) ListTournamentBracketPlans(ctx context.Context, request ListTournamentBracketPlansRequestObject) (ListTournamentBracketPlansResponseObject, error) {
-	var filter bracket.PlanFilter
+	filter := bracket.PlanFilter{Grouped: true}
+	if request.Params.Grouped != nil {
+		filter.Grouped = *request.Params.Grouped
+	}
 	if request.Params.Elimination != nil {
 		for _, e := range *request.Params.Elimination {
 			filter.Eliminations = append(filter.Eliminations, string(e))
@@ -185,12 +191,12 @@ func (s *StrictServer) ListTournamentBracketPlans(ctx context.Context, request L
 			return nil, err
 		}
 	}
-	plans := make([]TournamentPlan, 0, len(res.Plans))
-	for _, p := range res.Plans {
-		plans = append(plans, planToAPI(p))
+	entries := make([]BracketPlanEntry, 0, len(res.Plans))
+	for _, e := range res.Plans {
+		entries = append(entries, entryToAPI(e))
 	}
 	resp := ListTournamentBracketPlans200JSONResponse{Status: StatusSuccess}
-	resp.Data.Plans = plans
+	resp.Data.Plans = entries
 	resp.Data.Truncated = res.Truncated
 	resp.Data.Cap = res.Cap
 	resp.Data.Facets = facetsToAPI(res.Facets)
@@ -460,11 +466,42 @@ func facetsToAPI(f bracket.Facets) TournamentsBracketPlanFacets {
 		Advances:     f.Advances,
 		HasRematches: f.HasRematches,
 		AllRematches: f.AllRematches,
+		TableSizes:   f.TableSizes,
+		MatchCounts:  f.MatchCounts,
 	}
 	for _, e := range f.Eliminations {
 		out.Eliminations = append(out.Eliminations, TournamentsBracketPlanFacetsEliminations(e))
 	}
+	fair := make([]TournamentsBracketPlanFacetsFairEliminations, 0, len(f.FairEliminations))
+	for _, e := range f.FairEliminations {
+		fair = append(fair, TournamentsBracketPlanFacetsFairEliminations(e))
+	}
+	out.FairEliminations = fair
 	return out
+}
+
+// entryToAPI maps one line of the plan list onto the wire: the plan with its
+// shape and its fairness (ADR-44).
+func entryToAPI(e bracket.Entry) BracketPlanEntry {
+	return BracketPlanEntry{
+		Plan: planToAPI(e.Plan),
+		Shape: BracketPlanShape{
+			DominantSize: e.Shape.DominantSize,
+			Tables:       e.Shape.Tables,
+			Stages:       e.Shape.Stages,
+		},
+		Fairness: BracketPlanFairness{
+			Equal:           e.Fairness.Equal,
+			Spread:          float32(e.Fairness.Spread),
+			Byes:            e.Fairness.Byes,
+			FixedWin:        e.Fairness.FixedWin,
+			TableTypes:      e.Fairness.TableTypes,
+			ConstantAdvance: e.Fairness.ConstantAdvance,
+			WinsMin:         e.Fairness.WinsMin,
+			WinsMax:         e.Fairness.WinsMax,
+			HasRematches:    e.Fairness.HasRematches,
+		},
+	}
 }
 
 func planToAPI(p bracket.Plan) TournamentPlan {

@@ -4,7 +4,7 @@ import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import type { Base58ID } from "../lib/id";
-import type { Tournament, TournamentPlan, TournamentInput } from "../app/api";
+import type { BracketPlanEntry, BracketPlansPage, Tournament, TournamentInput, TournamentPlan } from "../app/api";
 
 // The edit page gates the shape picker's start button on the registration
 // editor's draft: a plan is computed from the SAVED tournament, so starting
@@ -23,8 +23,8 @@ vi.mock("@/app/api", () => ({
         mocks.updateCalls.push({ id, body });
     }),
     startTournamentPromise: vi.fn(async () => {}),
-    getTournamentBracketPlansPromise: vi.fn(async () => ({
-        plans: [plan],
+    getTournamentBracketPlansPromise: vi.fn(async (): Promise<BracketPlansPage> => ({
+        plans: [entry],
         truncated: false,
         cap: 50,
         facets: {
@@ -36,6 +36,9 @@ vi.mock("@/app/api", () => ({
             advances: [1],
             has_rematches: false,
             all_rematches: false,
+            fair_eliminations: ["single"],
+            table_sizes: [2],
+            match_counts: [3],
         },
     })),
 }));
@@ -92,6 +95,23 @@ const plan: TournamentPlan = {
             ],
         },
     ],
+};
+
+// The list hands the picker entries: a plan with its shape and fairness.
+const entry: BracketPlanEntry = {
+    plan,
+    shape: { dominant_size: 2, tables: 3, stages: 2 },
+    fairness: {
+        equal: true,
+        spread: 1,
+        byes: 0,
+        fixed_win: true,
+        table_types: 1,
+        constant_advance: true,
+        wins_min: 2,
+        wins_max: 2,
+        has_rematches: false,
+    },
 };
 
 const savedTournament: Tournament = {

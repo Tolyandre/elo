@@ -135,6 +135,12 @@ components:
       $ref: './tournaments.yaml#/PlanRound'
     TournamentPlan:
       $ref: './tournaments.yaml#/TournamentPlan'
+    BracketPlanEntry:
+      $ref: './tournaments.yaml#/BracketPlanEntry'
+    BracketPlanShape:
+      $ref: './tournaments.yaml#/BracketPlanShape'
+    BracketPlanFairness:
+      $ref: './tournaments.yaml#/BracketPlanFairness'
     BracketPlansResponse:
       $ref: './tournaments.yaml#/BracketPlansResponse'
     BracketSeat:

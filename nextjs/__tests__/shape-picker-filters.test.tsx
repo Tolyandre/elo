@@ -4,21 +4,22 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
 import type { Base58ID } from "../lib/id";
-import type { BracketPlanFilters, Tournament, TournamentPlan } from "../app/api";
+import type { BracketPlanEntry, BracketPlanFacets, BracketPlanFilters, BracketPlansPage, Tournament, TournamentPlan } from "../app/api";
 
-// The shape picker's chip rows travel as query parameters: the advance chips
-// multi-select the per-round advancement counts, the rematch chips toggle
-// between mutually exclusive with/without (clicking the active one releases
-// the filter). The mock captures every query so the assertions read the wire
-// shape the server sees.
+// «Ещё фильтры» switches the shape picker to the legacy list (ADR-44). Its
+// chip rows travel as query parameters: the advance chips multi-select the
+// per-round advancement counts, the rematch chips toggle between mutually
+// exclusive with/without (clicking the active one releases the filter). The
+// mock captures every query so the assertions read the wire shape the server
+// sees.
 const mocks = vi.hoisted(() => ({
     queries: [] as (BracketPlanFilters | undefined)[],
 }));
 
 vi.mock("@/app/api", () => ({
-    getTournamentBracketPlansPromise: vi.fn(async (_id: Base58ID, filters?: BracketPlanFilters) => {
+    getTournamentBracketPlansPromise: vi.fn(async (_id: Base58ID, filters?: BracketPlanFilters): Promise<BracketPlansPage> => {
         mocks.queries.push(filters);
-        return { plans: [plan], truncated: false, cap: 50, facets };
+        return { plans: [entry], truncated: false, cap: 50, facets };
     }),
     startTournamentPromise: vi.fn(async () => {}),
 }));
@@ -27,7 +28,7 @@ vi.mock("../app/tournaments/plan-bracket-preview", () => ({
     PlanBracketPreview: () => <div>preview</div>,
 }));
 
-const facets = {
+const facets: BracketPlanFacets = {
     eliminations: ["single"],
     round_counts: [2],
     has_byes: false,
@@ -36,6 +37,9 @@ const facets = {
     advances: [1, 2],
     has_rematches: true,
     all_rematches: false,
+    fair_eliminations: ["single"],
+    table_sizes: [2],
+    match_counts: [3],
 };
 
 const plan: TournamentPlan = {
@@ -65,6 +69,22 @@ const plan: TournamentPlan = {
             ],
         },
     ],
+};
+
+const entry: BracketPlanEntry = {
+    plan,
+    shape: { dominant_size: 2, tables: 3, stages: 2 },
+    fairness: {
+        equal: true,
+        spread: 1,
+        byes: 0,
+        fixed_win: true,
+        table_types: 1,
+        constant_advance: true,
+        wins_min: 2,
+        wins_max: 2,
+        has_rematches: false,
+    },
 };
 
 const tournament: Tournament = {
@@ -120,33 +140,45 @@ async function click(button: HTMLButtonElement) {
     });
 }
 
-describe("shape picker: advance and rematch chips", () => {
-    it("renders the new rows from facets and sends the selection as query params", async () => {
+describe("shape picker: legacy filters behind «Ещё фильтры»", () => {
+    it("refetches the legacy list with grouped=false and sends the chips as query params", async () => {
         const view = renderPicker();
         await act(async () => {}); // flush the plans fetch
 
+        // The default list takes no display filters and hides their rows.
+        expect(mocks.queries.at(-1)).toBeUndefined();
+        expect(view.text()).not.toContain("Продвижение");
+        expect(view.text()).not.toContain("Повторы");
+
+        await click(view.button("Ещё фильтры"));
+        await act(async () => {}); // flush the legacy fetch
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false });
         expect(view.text()).toContain("Продвижение");
         expect(view.text()).toContain("Повторы");
-        expect(mocks.queries.at(-1)).toEqual({});
 
         // The advance chips multi-select the per-round counts.
         await click(view.button("По 2"));
-        expect(mocks.queries.at(-1)?.advances).toEqual([2]);
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false, advances: [2] });
         await click(view.button("По 1"));
-        expect(mocks.queries.at(-1)?.advances).toEqual([2, 1]);
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false, advances: [2, 1] });
         await click(view.button("По 1"));
-        expect(mocks.queries.at(-1)?.advances).toEqual([2]);
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false, advances: [2] });
         await click(view.button("По 2"));
-        expect(mocks.queries.at(-1)?.advances).toBeUndefined();
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false });
 
         // The rematch chips are mutually exclusive; the active one releases.
         await click(view.button("Без повторов"));
-        expect(mocks.queries.at(-1)?.rematches).toBe("without");
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false, rematches: "without" });
         await click(view.button("С повторами"));
-        expect(mocks.queries.at(-1)?.rematches).toBe("with");
-        expect(mocks.queries.at(-1)?.advances).toBeUndefined();
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false, rematches: "with" });
         await click(view.button("С повторами"));
-        expect(mocks.queries.at(-1)?.rematches).toBeUndefined();
+        expect(mocks.queries.at(-1)).toEqual({ grouped: false });
+
+        // Closing the toggle returns to the default list, without filters.
+        await click(view.button("Ещё фильтры"));
+        await act(async () => {});
+        expect(mocks.queries.at(-1)).toBeUndefined();
+        expect(view.text()).not.toContain("Продвижение");
         view.unmount();
     });
 });
