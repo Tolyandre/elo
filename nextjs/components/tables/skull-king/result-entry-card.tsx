@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BidButtons } from "@/components/calculators/skull-king";
+import { BidButtons, BonusButtons } from "@/components/calculators/skull-king";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 
@@ -78,22 +78,7 @@ export function ResultEntryCard({
                         <p className="text-sm md:text-base font-medium mb-2">
                             Бонус: <span className="text-xl md:text-2xl font-semibold">{bonus}</span>
                         </p>
-                        <div className="flex flex-wrap gap-2">
-                            {[10, 20, 30, 40].map((b) => (
-                                <Button
-                                    key={b}
-                                    variant="outline"
-                                    disabled={disabled}
-                                    className="md:h-12 md:min-w-[3.5rem] md:text-base lg:h-14 lg:min-w-[4rem] lg:text-lg"
-                                    onClick={() => setBonus((v) => v + b)}
-                                >
-                                    +{b}
-                                </Button>
-                            ))}
-                            <Button variant="ghost" disabled={disabled} className="md:h-12 md:text-base lg:h-14 lg:text-lg" onClick={() => setBonus(0)}>
-                                Сбросить
-                            </Button>
-                        </div>
+                        <BonusButtons value={bonus} onChange={setBonus} disabled={disabled} />
                     </div>
 
                     <Button className="w-full md:h-12 md:text-base lg:h-14 lg:text-lg" disabled={disabled} onClick={handleNext}>

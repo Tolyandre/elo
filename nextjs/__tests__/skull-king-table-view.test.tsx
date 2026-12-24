@@ -252,6 +252,42 @@ describe("SkullKingGameView — phases", () => {
         expect(c.textContent).toContain("Взято взяток:");
     });
 
+    it("trick-counting (player): a met plan offers the bonuses, and they go with the result", async () => {
+        const submitInput = vi.fn<TableGameViewProps["submitInput"]>(async () => {});
+        const { props } = makeView({
+            gameState: state(ALL_COUNTED.map((e) => ({ ...e, actual: null })), { phase: "trick-counting" }),
+            isHost: false,
+            myPlayerIndex: 0,
+            submitInput,
+        });
+        const c = render(<SkullKingGameView {...props} />);
+        expect(buttonCaptions(c)).not.toContain("+5");
+        // The player's plan is 1 (ALL_COUNTED).
+        await click(buttonByCaption(c, "1"));
+        // one icon per card that earns a bonus: 3 + 3 + 1 + 1
+        expect(c.querySelectorAll('[data-slot="button"] svg[role="img"]')).toHaveLength(8);
+        await click(buttonByCaption(c, "+10"));
+        await click(buttonByCaption(c, "+5"));
+        expect(c.textContent).toContain("Бонус: 15");
+        await click(buttonByCaption(c, "Дальше"));
+        expect(submitInput).toHaveBeenCalledTimes(1);
+        expect(submitInput).toHaveBeenCalledWith({ actual: 1, bonus: 15 });
+    });
+
+    it("trick-counting (player): a missed plan sends the result at once — there is no bonus to pick", async () => {
+        const submitInput = vi.fn<TableGameViewProps["submitInput"]>(async () => {});
+        const { props } = makeView({
+            gameState: state(ALL_COUNTED.map((e) => ({ ...e, actual: null })), { phase: "trick-counting" }),
+            isHost: false,
+            myPlayerIndex: 0,
+            submitInput,
+        });
+        const c = render(<SkullKingGameView {...props} />);
+        await click(buttonByCaption(c, "2"));
+        expect(submitInput).toHaveBeenCalledWith({ actual: 2, bonus: 0 });
+        expect(buttonCaptions(c)).not.toContain("+5");
+    });
+
     it("trick-counting (host): the last trick count entered advances to round-complete", () => {
         const s = state(ALL_COUNTED, { phase: "trick-counting" });
         const { props, doPhaseTransition } = makeView({ gameState: s });
