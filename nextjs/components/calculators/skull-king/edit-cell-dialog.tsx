@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BonusButtons } from "./bonus-buttons";
-import type { GameState, RoundEntry } from "./scoring";
+import { formatPoints, type GameState, type RoundEntry } from "./scoring";
 
 export function BidButtons({
     roundNumber,
@@ -107,8 +107,8 @@ export function EditCellDialog({
                         <div className="text-2xl font-semibold tabular-nums">
                             {original.bid} / {original.actual ?? "—"}
                         </div>
-                        {original.bonus > 0 && (
-                            <div className="text-sm text-muted-foreground">Бонус: +{original.bonus}</div>
+                        {original.bonus !== 0 && (
+                            <div className="text-sm text-muted-foreground">Бонус: {formatPoints(original.bonus)}</div>
                         )}
                     </div>
                 ) : (

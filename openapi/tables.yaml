@@ -519,7 +519,7 @@ SkullKingResultInput:
       minimum: 0
     bonus:
       type: integer
-      minimum: 0
+      description: Bonus points of a met plan. Negative when the captured 7s (-5 each) outweigh the bonuses.
   required: [actual, bonus]
 
 SkullKingRoundEntry:

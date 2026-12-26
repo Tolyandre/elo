@@ -1,7 +1,7 @@
 "use client";
 
 import { RoundSheet } from "@/components/calculators/rounds-sheet";
-import { calcRoundScore } from "./scoring";
+import { calcRoundScore, formatPoints } from "./scoring";
 import type { GameState } from "./scoring";
 
 /**
@@ -55,10 +55,12 @@ export function GameTable({
                 const score = !masked && entry.actual !== null
                     ? calcRoundScore(entry, ri + 1, players.length)
                     : null;
+                // A round that carried a bonus shows the plan's points and the
+                // bonus apart: `+20+10`, or `+20-5` for a net loss.
                 const scoreDisplay = score !== null
-                    ? entry.bonus > 0
-                        ? `${score - entry.bonus > 0 ? "+" : ""}${score - entry.bonus}+${entry.bonus}`
-                        : `${score > 0 ? "+" : ""}${score}`
+                    ? entry.bonus !== 0
+                        ? `${formatPoints(score - entry.bonus)}${formatPoints(entry.bonus)}`
+                        : formatPoints(score)
                     : null;
                 const scalePct = ri === lastRoundIndex ? 1 : 0.75;
                 if (isPlanCell(ri, pi)) {

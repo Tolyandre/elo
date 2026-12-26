@@ -367,6 +367,11 @@ func TestGameTables_SkullKingSubmitViaGenericEndpoint(t *testing.T) {
 	if w := submitTableHTTP(t, router, guestToken, wire, map[string]any{"actual": 1, "bonus": 10}); w.Code != http.StatusOK {
 		t.Fatalf("result: %d: %s", w.Code, w.Body.String())
 	}
+	// A met plan's bonus is a net — a captured 7 costs 5 — so the host's own
+	// result may carry a negative bonus.
+	if w := submitTableHTTP(t, router, hostToken, wire, map[string]any{"actual": 2, "bonus": -5}); w.Code != http.StatusOK {
+		t.Fatalf("result with a negative bonus: %d: %s", w.Code, w.Body.String())
+	}
 	// Re-submitting the result is a conflict.
 	if w := submitTableHTTP(t, router, guestToken, wire, map[string]any{"actual": 0, "bonus": 0}); w.Code != http.StatusConflict {
 		t.Errorf("re-result: %d, want 409", w.Code)

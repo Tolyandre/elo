@@ -2866,6 +2866,7 @@ export interface components {
         };
         SkullKingResultInput: {
             actual: number;
+            /** @description Bonus points of a met plan. Negative when the captured 7s (-5 each) outweigh the bonuses. */
             bonus: number;
         };
         IawwScoreInput: {

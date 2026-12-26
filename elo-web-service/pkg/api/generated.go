@@ -3106,7 +3106,9 @@ type TablesSkullKingBidInput struct {
 // TablesSkullKingResultInput defines model for tables_SkullKingResultInput.
 type TablesSkullKingResultInput struct {
 	Actual int `json:"actual"`
-	Bonus  int `json:"bonus"`
+
+	// Bonus Bonus points of a met plan. Negative when the captured 7s (-5 each) outweigh the bonuses.
+	Bonus int `json:"bonus"`
 }
 
 // TablesUpdateTableStateRequest defines model for tables_UpdateTableStateRequest.

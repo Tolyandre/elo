@@ -14,6 +14,21 @@ export type GameState = SkullKingGameState;
 
 export const TOTAL_ROUNDS = 10;
 
+/** Points as shown with their sign: `+10`, `-5`. */
+export function formatPoints(points: number): string {
+    return points > 0 ? `+${points}` : `${points}`;
+}
+
+/**
+ * A round entry as the conflict dialog quotes it: the tricks taken and, when
+ * it carried one, the bonus after them — `2`, `2+10`, `2-5`; a plan that has
+ * no tricks yet is its bid alone.
+ */
+export function formatEntry(entry: RoundEntry): string {
+    if (entry.actual == null) return `ставка ${entry.bid}`;
+    return `${entry.actual}${entry.bonus ? formatPoints(entry.bonus) : ""}`;
+}
+
 /** Cards dealt in a round: the round number, capped at 8 from round 9 with 8+ players. */
 export function cardsDealt(roundNumber: number, playerCount: number): number {
     return (playerCount >= 8 && roundNumber >= 9) ? 8 : roundNumber;

@@ -244,3 +244,39 @@ func TestSkullKingApplyResultKeepsBid(t *testing.T) {
 	assertResultKeepsBid(t, 0)
 	assertResultKeepsBid(t, 2)
 }
+
+// A met plan's bonus is a net: a captured 7 costs 5, so a player's result can
+// carry a negative bonus, and it must land on the slot as sent.
+func TestSkullKingApplyResultKeepsNegativeBonus(t *testing.T) {
+	playerID := id.ID("00000000-0000-0000-0000-0000000000a1")
+	entryJSON, err := json.Marshal(skullKingEntry{Bid: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(skullKingGameState{
+		Phase:              "trick-counting",
+		Players:            []TablePlayer{{ID: playerID, Name: "Alice"}},
+		CurrentRound:       1,
+		CurrentPlayerIndex: 0,
+		Rounds:             [][]json.RawMessage{{entryJSON}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := (skullKingTableGame{}).applySubmit(raw, playerID, skullKingSubmitJSON(t, skullKingSubmit{Actual: intPtr(1), Bonus: -5}))
+	if err != nil {
+		t.Fatalf("a negative bonus must apply, got %v", err)
+	}
+	var gs skullKingGameState
+	if err := json.Unmarshal(updated, &gs); err != nil {
+		t.Fatal(err)
+	}
+	var entry skullKingEntry
+	if err := json.Unmarshal(gs.Rounds[0][0], &entry); err != nil {
+		t.Fatal(err)
+	}
+	if entry.Bonus != -5 {
+		t.Errorf("bonus = %d, want -5", entry.Bonus)
+	}
+}

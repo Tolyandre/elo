@@ -264,14 +264,15 @@ describe("SkullKingGameView — phases", () => {
         expect(buttonCaptions(c)).not.toContain("+5");
         // The player's plan is 1 (ALL_COUNTED).
         await click(buttonByCaption(c, "1"));
-        // one icon per card that earns a bonus: 3 + 3 + 1 + 1
-        expect(c.querySelectorAll('[data-slot="button"] svg[role="img"]')).toHaveLength(8);
+        // one icon per card that earns a bonus: 4 + 4 + 3 + 6 + 2 + 1
+        expect(c.querySelectorAll('[data-slot="button"] svg[role="img"]')).toHaveLength(20);
         await click(buttonByCaption(c, "+10"));
         await click(buttonByCaption(c, "+5"));
-        expect(c.textContent).toContain("Бонус: 15");
+        await click(buttonByCaption(c, "-5"));
+        expect(c.textContent).toContain("Бонус: 10");
         await click(buttonByCaption(c, "Дальше"));
         expect(submitInput).toHaveBeenCalledTimes(1);
-        expect(submitInput).toHaveBeenCalledWith({ actual: 1, bonus: 15 });
+        expect(submitInput).toHaveBeenCalledWith({ actual: 1, bonus: 10 });
     });
 
     it("trick-counting (player): a missed plan sends the result at once — there is no bonus to pick", async () => {
@@ -306,6 +307,24 @@ describe("SkullKingGameView — phases", () => {
         const next = transitionResult(doPhaseTransition, s);
         expect(next.phase).toBe("planning");
         expect(next.currentRound).toBe(4);
+    });
+
+    it("round-complete (host): the grid shows a round's bonus apart from the plan's points, a loss included", () => {
+        const played = [
+            [entry(1, 1, -5), entry(0, 0, 10), entry(2, 1)],
+            [entry(1, 1, 5), entry(0, 0), entry(2, 2, 20)],
+        ];
+        const { props } = makeView({
+            gameState: state(ALL_COUNTED, { phase: "round-complete", rounds: [...played, ALL_COUNTED] }),
+        });
+        const c = render(<SkullKingGameView {...props} />);
+        // 1/1: +20 for the plan, then the captured 7; 0/0: +10 for the plan
+        // and +10 of bonuses; 2/2: +40 and +20; 2/1: a miss, no bonus.
+        expect(c.textContent).toContain("+20-5");
+        expect(c.textContent).toContain("+10+10");
+        expect(c.textContent).toContain("+20+5");
+        expect(c.textContent).toContain("+40+20");
+        expect(c.textContent).toContain("-10");
     });
 
     it("round-complete (host, round 10): the game is over — save instead of another round", () => {

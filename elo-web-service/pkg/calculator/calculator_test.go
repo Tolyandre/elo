@@ -23,6 +23,23 @@ func TestValidate_SkullKing_Valid(t *testing.T) {
 	}
 }
 
+// A met plan's bonus is a net: a captured 7 costs 5, so a round can carry a
+// negative bonus, and the stored document must accept it.
+func TestValidate_SkullKing_NegativeBonus_Valid(t *testing.T) {
+	raw := json.RawMessage(`{
+		"schema_version": 1,
+		"players": [{"player_id":"p1","name":"A"},{"player_id":"p2","name":"B"}],
+		"current_round": 1,
+		"current_player_index": 0,
+		"rounds": [
+			[{"bid":1,"actual":1,"bonus":-5}, {"bid":0,"actual":0,"bonus":-15}]
+		]
+	}`)
+	if err := Validate(KindSkullKing, raw); err != nil {
+		t.Fatalf("expected ok, got %v", err)
+	}
+}
+
 func TestValidate_SkullKing_PlayerIdAsKey_Rejected(t *testing.T) {
 	// The normalized storage shape MUST keep player ids under "player_id", not
 	// as object keys. This guards against regressions that would silently break

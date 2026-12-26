@@ -37,7 +37,7 @@
               "properties": {
                 "bid": { "type": "integer", "minimum": 0 },
                 "actual": { "type": ["integer", "null"], "minimum": 0 },
-                "bonus": { "type": "integer", "minimum": 0 }
+                "bonus": { "type": "integer", "description": "Net bonus of a met plan; negative when the captured 7s (-5 each) outweigh the bonuses." }
               }
             }
           ]

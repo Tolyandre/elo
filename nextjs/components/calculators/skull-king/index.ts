@@ -10,6 +10,8 @@ export {
     findNextUnfilled,
     initialState,
     scoreFromState,
+    formatEntry,
+    formatPoints,
     TOTAL_ROUNDS,
 } from "./scoring";
 export type { GameState, RoundEntry } from "./scoring";

@@ -11,7 +11,7 @@ import {
     EditCellDialog,
     BidButtons,
     ScoreChart,
-    playerTotal, findNextUnfilled, cardsDealt, TOTAL_ROUNDS,
+    playerTotal, findNextUnfilled, cardsDealt, formatEntry, TOTAL_ROUNDS,
 } from "@/components/calculators/skull-king";
 import { toStorage as skToStorage } from "@/components/calculators/skull-king/storage";
 import { MatchSaveSection } from "@/components/tables/match-save-section";
@@ -55,9 +55,7 @@ function roundEntriesEqual(a: RoundEntry | null, b: RoundEntry | null): boolean 
 }
 
 function formatRoundEntry(e: RoundEntry | null): string {
-    if (!e) return "—";
-    if (e.actual == null) return `ставка ${e.bid}`;
-    return `${e.actual}${e.bonus ? `+${e.bonus}` : ""}`;
+    return e ? formatEntry(e) : "—";
 }
 
 export function SkullKingGameView({
